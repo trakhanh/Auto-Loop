@@ -333,6 +333,52 @@ def test_stop_button_uses_cancel_path(win, monkeypatch):
     assert calls == ["cancel"]
 
 
+def test_stop_between_queue_items(win, monkeypatch):
+    """Bấm Dừng ngay đúng lúc nghỉ ~300 ms giữa hai mục (chưa có job, hàng đợi vẫn chạy): vẫn hỏi lại, dừng hàng
+    đợi, và _run_next đang hẹn giờ không chạy mục tiếp."""
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QMessageBox
+    import loopstation.ui.main_window as mw
+    asked, started = [], []
+
+    def question(*a, **k):
+        asked.append(a[2] if len(a) > 2 else "")
+        return QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(mw.QMessageBox, "question", staticmethod(question))
+    monkeypatch.setattr(win, "_start_job", lambda *a, **k: started.append(a))
+    set_items(win, fake_items(win, 2))
+    assert win.job is None
+    win._queue_running = True
+    win._queue_only = None
+    win._queue_results = ["done"]
+    win.queue_page.set_running(True, queue=True)
+    win.export_tab.set_running(True)
+    QTimer.singleShot(300, win._run_next)  # đúng như _on_finished hẹn giờ mục tiếp
+    win.queue_page.stop_btn.click()
+    pump(0.6)
+    assert asked == ["Dừng mục đang xuất và dừng cả hàng đợi?"]
+    assert win._queue_running is False and started == []
+    assert win.settings.value("queue/was_running") in ("", None)
+    assert [i.status for i in win.queue] == ["pending", "pending"]
+    assert not win.queue_page.stop_btn.isVisibleTo(win.queue_page)
+    assert "Đã dừng hàng đợi." in win.queue_page.status.full_text()
+
+
+def test_stop_between_items_answer_no_keeps_running(win, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    import loopstation.ui.main_window as mw
+    monkeypatch.setattr(mw.QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.StandardButton.No))
+    win._queue_running = True
+    try:
+        win.cancel_render()
+        assert win._queue_running is True
+    finally:
+        win._queue_running = False
+        win.queue_page.set_running(False)
+        win.export_tab.set_running(False)
+
+
 def test_log_button_goes_to_export(win):
     import loopstation.ui.main_window as mw
     win.go_to(mw.QUEUE_PAGE)

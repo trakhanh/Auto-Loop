@@ -466,6 +466,7 @@ class VideoTab(QWidget):
         self._ready_line = ""
         self._ready_warn = False
         self._problem = ""
+        self._problem_busy = False  # _problem là "Đang đọc file…" (chờ, không phải lỗi): tông trung tính
         self.status_line = QFrame()
         self.status_line.setObjectName("statusLine")
         sl = QHBoxLayout(self.status_line)
@@ -1965,20 +1966,24 @@ class VideoTab(QWidget):
         self._apply_arranged(new, infos, "Đã chép thứ tự trộn vào bảng")
 
     # ---------- dải Sẵn sàng + tự áp mẫu bảng ----------
-    def set_ready(self, html: str, add_text: str = "Thêm vào hàng đợi", line: str = "", warn: bool = False) -> None:
+    def set_ready(self, html: str, add_text: str | None = None, line: str = "", warn: bool = False) -> None:
         """Tóm tắt video sẽ xuất (cửa sổ chính tính) → dòng trạng thái "✓ Sẵn sàng · …" một dòng (dài thì cắt bằng …).
-        `line`: chữ gọn cho dòng (điều quan trọng trước); `html`: đầy đủ, hiện khi rê chuột. Rỗng = chưa tính xong."""
+        `line`: chữ gọn cho dòng (điều quan trọng trước); `html`: đầy đủ, hiện khi rê chuột. Rỗng = chưa tính xong.
+        `add_text`: chữ nút thêm ("Thêm vào hàng đợi" / "Cập nhật “…”" lúc đang sửa mục); None = giữ nguyên."""
         self._ready_html = html
         self._ready_line = line
         self._ready_warn = warn  # vẫn xuất được nhưng thiếu một việc (vd chưa chọn thư mục lưu): tông cảnh báo
-        if html:
-            self._problem = ""
-        self.ready_add.setText(add_text)
+        if html or self._problem_busy:  # có kết quả mới (hoặc đã đọc file xong): bỏ dòng cũ
+            self._problem, self._problem_busy = "", False
+        if add_text is not None:
+            self.ready_add.setText(add_text)
         self._render_status()
 
-    def set_problem(self, text: str) -> None:
-        """Chưa xuất được (chưa có clip, chưa tick clip…): dòng trạng thái chuyển tông cảnh báo, nói việc cần làm."""
+    def set_problem(self, text: str, busy: bool = False) -> None:
+        """Chưa xuất được (chưa có clip, chưa tick clip…): dòng trạng thái chuyển tông cảnh báo, nói việc cần làm.
+        `busy`: đang chờ (vd "Đang đọc file…") — tông trung tính, nút thêm vẫn khoá tới khi tính xong."""
         self._problem = text
+        self._problem_busy = bool(text) and busy
         self._render_status()
 
     _ADD_TIP = "Thêm video này vào hàng đợi xuất (trang Hàng đợi chạy lần lượt)"
@@ -1986,12 +1991,13 @@ class VideoTab(QWidget):
     def _paint_status_icon(self) -> None:
         if self._status_ic:
             ic, tone = self._status_ic
-            self.status_icon.setPixmap(icons.pixmap(ic, 14, "success_text" if tone == "ok" else "warn_text"))
+            color = {"ok": "success_text", "warn": "warn_text"}.get(tone, "text_2")
+            self.status_icon.setPixmap(icons.pixmap(ic, 14, color))
 
     def _render_status(self) -> None:
         tone, text, tip, ic = "", "", "", ""
         if self._problem:
-            tone, text, ic = "warn", self._problem, "info"
+            tone, text, ic = ("", self._problem, "clock") if self._problem_busy else ("warn", self._problem, "info")
         elif self._ready_html:
             tip = w.plain_text(self._ready_html)
             text = " ".join((self._ready_line or tip).split())

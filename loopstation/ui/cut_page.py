@@ -685,13 +685,37 @@ class CutPage(QWidget):
             return
         recursive = self.recursive_chk.isChecked()
         entries: list[tuple[str, str | None]] = []
+        skipped = 0
         for raw in paths:
             p = Path(raw)
             if p.is_dir():
-                entries += [(str(c), str(p)) for c in self._videos_in(p, recursive)]
+                found = self._videos_in(p, recursive)
+                if recursive:  # kết quả lần trước ("… 1x1.mp4") nằm trong thư mục con: không thêm lại làm đầu vào
+                    outs = self._output_dirs_inside(p)
+                    keep = [c for c in found if not any(self._is_under(c, o) for o in outs)]
+                    skipped += len(found) - len(keep)
+                    found = keep
+                entries += [(str(c), str(p)) for c in found]
             elif p.suffix.lower() in w.VIDEO_EXTS and p.is_file():
                 entries.append((str(p), None))
+        if skipped:
+            self._log(f"Bỏ qua {skipped} file trong thư mục kết quả")
         self._add_entries(entries)
+
+    @staticmethod
+    def _norm(path: Path | str) -> str:
+        return os.path.normcase(os.path.abspath(str(path)))
+
+    @classmethod
+    def _is_under(cls, path: Path | str, folder: str) -> bool:
+        return cls._norm(path).startswith(folder.rstrip("\\/") + os.sep)
+
+    def _output_dirs_inside(self, folder: Path) -> list[str]:
+        """Thư mục lưu của 3 thẻ (Chia đoạn / Đổi tỉ lệ / Xuất ảnh) nằm BÊN TRONG thư mục vừa thêm. Thêm thẳng chính
+        thư mục kết quả (muốn làm tiếp trên kết quả) thì không tính — người dùng tự chọn."""
+        root = self._norm(folder)
+        outs = {self._norm(self.folder(t)) for t in FOLDER_KEYS}
+        return [o for o in outs if self._is_under(o, root)]
 
     def _add_entries(self, entries: list[tuple[str, str | None]]) -> None:
         """Thêm các dòng (đường dẫn, gốc) một lần (500 dòng không giật), rồi đọc thông tin video ở luồng nền."""
@@ -972,7 +996,7 @@ class CutPage(QWidget):
             W, H = target(i)  # noqa: N806
             same = cutter.reframe_mode(i, rf) == "copy"
             self.reframe_hint.setText(f"{Path(p).name} {i.width}×{i.height} → {W}×{H}"
-                                      + (" · đã đúng cỡ, chép nguyên" if same else ""))
+                                      + (" · đã đúng cỡ và là H.264, chép nguyên" if same else ""))
             self.reframe_fit_label.setText(f"Đang dùng: <b>{FIT_NAMES.get(rf.fit, rf.fit)}</b> · xem trước "
                                            f"<i>{html.escape(Path(p).name)}</i>")
             self.reframe_tiles.show_for(W, H, (p, i.width, i.height, i.duration), rf.fit)

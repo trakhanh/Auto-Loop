@@ -249,8 +249,11 @@ class MainWindow(QMainWindow):
         self.cut_page.counterChanged.connect(self._cut_counter)
         self.cut_page.notice.connect(lambda text, kind: self.notify(text, kind, 5000))
         cut_new = str(self.settings.value("new/cut_seen", "")) != "1"
-        for key in ("cut", "reframe", "frames"):
+        for key in ("cut", "frames"):
             self.home.cards[key].new_tag.setVisible(cut_new)
+        # thẻ Đổi tỉ lệ hàng loạt là tính năng mới riêng: MỚI tắt khi thẻ Đổi tỉ lệ được mở lần đầu (không theo cut_seen)
+        self.home.cards["reframe"].new_tag.setVisible(str(self.settings.value("new/reframe_seen", "")) != "1")
+        self.cut_page.tabs.currentIndexChanged.connect(lambda _i: self._reframe_seen())
         from .queue_page import QueuePage
         self.queue_page = QueuePage()  # trang riêng, không có trình phát bên cạnh (như Cài đặt)
         self.stack.addWidget(self.queue_page)  # chỉ số QUEUE_PAGE
@@ -1220,6 +1223,7 @@ class MainWindow(QMainWindow):
         elif index == CUT_PAGE:
             self._cut_seen()
             self.cut_page.shown()
+            self._reframe_seen()
         if btn is not None:
             btn.setChecked(True)
             self.nav_pill.move_to(btn, animate=False)
@@ -1515,6 +1519,8 @@ class MainWindow(QMainWindow):
                 # chờ đọc xong rồi tính lại; trong lúc đó không cho xuất theo số liệu cũ
                 self.export_tab.set_can_export(False)
                 self.export_tab.set_summary("Đang đọc file…")
+                # dòng trạng thái trang Video cũng chờ: không để "✓ Sẵn sàng · <độ dài cũ>" + nút thêm còn bấm được
+                self.video_tab.set_problem("Đang đọc file…", busy=True)
                 return
             self._recompute_core()
             self._update_guide()
@@ -1644,10 +1650,10 @@ class MainWindow(QMainWindow):
         self._update_nav_badges(proj)
         self.music_tab.set_versions_view(max(1, proj.music.versions), self.mode == "music_only")
         if self.mode == "music_only":
-            self.video_tab.set_ready("")
+            self.video_tab.set_ready("", self._add_text())
             self._recompute_music_only(proj)
             return
-        self.video_tab.set_ready("")
+        self.video_tab.set_ready("", self._add_text())
         self.video_tab.set_shuffle("", [])
         self.video_tab.timeline.setEnabled(True)
         self.video_tab.timeline.music_reorder_block = (
@@ -2346,8 +2352,8 @@ class MainWindow(QMainWindow):
                                "Bản trộn" if kind == "video" else "Bản nhạc")
         multi = kind == "audio" and self._multi_version(proj)
         hint = (f"Là tên mục trong hàng đợi và tên file xuất (tự thêm đuôi {ext}"
-                + (", mỗi bản thêm _ban-1, _ban-2…" if multi else "") + "). Đổi lại được: chuột phải mục trong "
-                "hàng đợi → <b>Đổi tên…</b> (F2).")
+                + (", mỗi bản thêm _ban-1, _ban-2…" if multi else "") + "). Đổi lại được: trang Hàng đợi → chọn mục "
+                "→ nút <b>Đổi tên</b> (hoặc F2).")
         dlg = NameDialog("Đặt tên mục trong hàng đợi", suggest, hint, self)
         dlg.exec()
         name = strip_ext(clean_filename(dlg.name), ext) if dlg.name else ""
@@ -2398,7 +2404,7 @@ class MainWindow(QMainWindow):
         self._update_title()
         self.go_to(0)
         extra = ("" if self._shuffled(proj) or lead else
-                 " Bảng đang phát theo thứ tự — chọn Thứ tự clip = Ngẫu nhiên (thẻ Tuỳ chọn) để có thứ tự khác.")
+                 " Bảng đang phát theo thứ tự — chọn Thứ tự clip = Ngẫu nhiên (thẻ Độ dài) để có thứ tự khác.")
         extra += f" {note}." if note else ""
         head = f", mở đầu “{lead}”" if lead else ""
         self.notify(f"Bản trộn mới “{name}”{head}: số mầm {old} → {seed}, bảng clip giữ nguyên. Xem dải Thứ tự sẽ xuất, "
@@ -2410,7 +2416,7 @@ class MainWindow(QMainWindow):
         box = QMessageBox(QMessageBox.Icon.Question, "Bảng đang phát theo thứ tự",
                           f"Bảng clip đang để <b>Thứ tự clip = Theo thứ tự trong bảng</b> nên {what} sẽ "
                           "<b>giống hệt nhau</b>.<br><br>Chuyển sang <b>Ngẫu nhiên</b> để mỗi bản một thứ tự khác? "
-                          "Clip ghim vẫn giữ chỗ; đổi lại được ở thẻ Tuỳ chọn.", parent=self)
+                          "Clip ghim vẫn giữ chỗ; đổi lại được ở thẻ Độ dài.", parent=self)
         shuf = box.addButton("Trộn ngẫu nhiên (mỗi bản một thứ tự)", QMessageBox.ButtonRole.AcceptRole)
         keep = box.addButton("Giữ thứ tự bảng", QMessageBox.ButtonRole.DestructiveRole)
         box.addButton("Huỷ", QMessageBox.ButtonRole.RejectRole)
@@ -2510,7 +2516,7 @@ class MainWindow(QMainWindow):
         shown = names[0] if len(names) == 1 else f"{names[0]} → {names[-1]}"
         leads = ", mỗi bản mở đầu một clip đã đánh dấu" if many_leads else ""
         self.notify(f"Đã thêm {len(added)} bản trộn ({shown}), mỗi bản một số mầm{leads} — {pending} mục đang chờ. "
-                    "Đổi tên: chuột phải mục → Đổi tên… (F2).", "ok", 7000)
+                    "Đổi tên: chọn mục → nút Đổi tên (hoặc F2).", "ok", 7000)
 
     def _rename_queue_item(self, index: int) -> None:
         """Đổi tên mục chưa xuất (= tên file đích; bật "mỗi video một thư mục" thì đổi cả tên thư mục)."""
@@ -2581,6 +2587,7 @@ class MainWindow(QMainWindow):
     def _set_editing(self, item: rq.QueueItem | None) -> None:
         self._editing_item = item
         self.export_tab.set_editing(item)
+        self.video_tab.ready_add.setText(self._add_text())  # bắt đầu / thôi sửa mục: nút thêm đổi chữ ngay
         self.queue_page.set_editing(item)
         banner = getattr(self, "edit_banner", None)
         if banner is not None:
@@ -2707,8 +2714,16 @@ class MainWindow(QMainWindow):
             self.settings.setValue("new/cut_seen", "1")
             if self.cut_tool_new is not None:
                 self.cut_tool_new.hide()
-            for key in ("cut", "reframe", "frames"):
+            for key in ("cut", "frames"):
                 self.home.cards[key].new_tag.hide()
+
+    def _reframe_seen(self) -> None:
+        """Thẻ Đổi tỉ lệ vừa hiện (từ thẻ trang chủ hoặc bấm thẻ trên trang Cắt): tắt chữ MỚI của thẻ trang chủ."""
+        if self.stack.currentIndex() != CUT_PAGE or self.cut_page.tab() != "reframe":
+            return
+        if str(self.settings.value("new/reframe_seen", "")) != "1":
+            self.settings.setValue("new/reframe_seen", "1")
+            self.home.cards["reframe"].new_tag.hide()
 
     def _cut_counter(self, text: str) -> None:
         label = f"Cắt && đổi tỉ lệ ({text})" if text else "Cắt && đổi tỉ lệ"
@@ -3076,6 +3091,11 @@ class MainWindow(QMainWindow):
         elif act == "welcome":
             self.show_welcome()
 
+    def _add_text(self) -> str:
+        """Chữ nút thêm ở trang Video: đang sửa một mục hàng đợi thì là "Cập nhật “tên”"."""
+        item = self._editing_item
+        return f"Cập nhật “{Path(item.output).stem}”" if item else "Thêm vào hàng đợi"
+
     def _update_ready(self, proj: Project, tl) -> None:
         """Dải "Sẵn sàng" ở trang Video: nhìn một chỗ biết video sẽ ra sao, thêm vào hàng đợi ngay tại đó."""
         v = proj.video
@@ -3092,7 +3112,6 @@ class MainWindow(QMainWindow):
         name = proj.export.filename.strip() or "tên tự đặt"
         where = "" if proj.export.output_dir else \
             f" <span style='color:{theme.css_color('warn_text')}'>· chưa chọn thư mục lưu (trang Xuất)</span>"
-        item = self._editing_item
         # dòng trạng thái: điều quan trọng nhất trước (độ dài, số dòng, trộn) — đầy đủ nằm trong chú thích
         # (thời lượng, thiếu thư mục lưu, kiểu xếp trước; chi tiết sau — dòng hẹp bị cắt ở cuối thì vẫn còn phần chính)
         order = f"Ngẫu nhiên (mầm {v.seed})" if v.order == "shuffle" else "Theo thứ tự"
@@ -3102,7 +3121,7 @@ class MainWindow(QMainWindow):
             "" if proj.export.output_dir else "chưa chọn thư mục lưu (trang Xuất)",
             order, f"{rest} → {name}.mp4") if x)
         self.video_tab.set_ready(f"<b>Sẵn sàng:</b> {html.escape(' · '.join(bits))} → <b>{html.escape(name)}.mp4</b>"
-                                 + where, f"Cập nhật “{Path(item.output).stem}”" if item else "Thêm vào hàng đợi",
+                                 + where, self._add_text(),
                                  line=line, warn=not proj.export.output_dir)
         names = [Path(tl.clip_infos[k].path).stem for k in heard if k in tl.clip_infos]
         self.music_tab.mixer.set_sources(list(dict.fromkeys(names)), len({c.path for c in v.clips if c.enabled}))
@@ -3444,12 +3463,31 @@ class MainWindow(QMainWindow):
 
     def cancel_render(self) -> None:
         text = "Dừng mục đang xuất và dừng cả hàng đợi?" if self._queue_running else "Dừng việc đang xuất?"
-        if self.job and QMessageBox.question(self, "Huỷ xuất?", text) == QMessageBox.StandardButton.Yes:
-            if self.job:  # việc có thể đã xong trong lúc hộp thoại đang mở
-                self.job.cancel()
-            else:
-                self._queue_running = False
-                self._mark_queue_running(False)
+        # ~300 ms nghỉ giữa hai mục hàng đợi: không có job nhưng hàng đợi vẫn chạy → vẫn hỏi và dừng được
+        if not (self.job or self._queue_running):
+            return
+        if QMessageBox.question(self, "Huỷ xuất?", text) != QMessageBox.StandardButton.Yes:
+            return
+        if self.job:  # việc có thể đã xong trong lúc hộp thoại đang mở
+            self.job.cancel()
+        elif self._queue_running:
+            self._stop_queue_between_items()
+
+    def _stop_queue_between_items(self) -> None:
+        """Dừng hàng đợi lúc đang nghỉ giữa hai mục: _run_next đang hẹn giờ thấy _queue_running=False sẽ không
+        chạy mục tiếp."""
+        self._queue_running = False
+        self._mark_queue_running(False)
+        self._queue_item = None
+        self._queue_only = None
+        self._pause_after = False
+        self.queue_page.set_running(False)
+        self.queue_page.set_paused(False)
+        self.export_tab.set_running(False)
+        self.accent_line.set_running(False)
+        self._queue_progress(0, "Đã dừng hàng đợi.")
+        self._refresh_eta()
+        QTimer.singleShot(300, self._update_power)
 
     def _queue_progress(self, frac: float, status: str) -> None:
         """Dòng trạng thái của hàng đợi: hiện cả ở trang Xuất lẫn trang Hàng đợi."""

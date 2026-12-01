@@ -416,6 +416,35 @@ def test_recursive_checkbox(page, env, settings):
     assert str(settings.value("cut/recursive")).lower() == "true"
 
 
+def test_recursive_skips_result_folders(page, env, settings, tmp_path):
+    """Cả thư mục con: file trong thư mục kết quả của trang (vd "… 1x1.mp4" lần trước) không bị thêm lại làm đầu vào;
+    Nhật ký ghi một dòng. Thêm thẳng chính thư mục kết quả thì vẫn thêm (người dùng muốn làm tiếp trên kết quả)."""
+    src = tmp_path / "nguon"
+    (src / "Đổi tỉ lệ").mkdir(parents=True)
+    (src / "Chia").mkdir()
+    (src / "con").mkdir()
+    shutil.copy(env / "mua.mp4", src / "mua.mp4")
+    shutil.copy(env / "lua.mp4", src / "con" / "lua.mp4")
+    shutil.copy(env / "mua.mp4", src / "Đổi tỉ lệ" / "mua 1x1.mp4")
+    shutil.copy(env / "mua.mp4", src / "Chia" / "mua_01.mp4")
+    settings.setValue("cut/reframe_folder", str(src / "Đổi tỉ lệ"))
+    settings.setValue("cut/folder", str(src / "chia").upper())  # khác hoa / thường vẫn nhận ra (Windows)
+    page.recursive_chk.setChecked(True)
+    page.add_files([str(src)])
+    assert sorted(Path(p).name for p in page.files()) == ["lua.mp4", "mua.mp4"]
+    log = page.log.toPlainText()
+    assert log.count("Bỏ qua 2 file trong thư mục kết quả") == 1, log
+    page.clear_list()
+    page.log.clear()
+    page.add_files([str(src / "Đổi tỉ lệ")])  # chọn thẳng thư mục kết quả
+    assert [Path(p).name for p in page.files()] == ["mua 1x1.mp4"]
+    assert "Bỏ qua" not in page.log.toPlainText()
+    page.clear_list()
+    page.recursive_chk.setChecked(False)
+    page.add_files([str(src)])  # không bật Cả thư mục con: chỉ cấp đầu, không có gì để bỏ qua
+    assert [Path(p).name for p in page.files()] == ["mua.mp4"] and "Bỏ qua" not in page.log.toPlainText()
+
+
 def test_single_file_has_no_root(page, env):
     page.add_files([str(env / "mua.mp4")])
     assert page.roots[str(env / "mua.mp4")] is None

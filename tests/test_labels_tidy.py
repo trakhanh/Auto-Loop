@@ -229,3 +229,78 @@ def test_ready_line_order(win):
     t = vt.status_text.full_text()
     assert t.split(" · ")[:3] == ["Sẵn sàng", "1:00:00", "Theo thứ tự"], t
     assert vt.status_line.property("tone") == "ok"
+
+
+def test_status_waits_while_probing(win, monkeypatch):
+    """Đang đọc clip mới: dòng trạng thái trang Video không giữ "✓ Sẵn sàng · <độ dài cũ>", nút thêm khoá;
+    đọc xong thì dòng cũ "Đang đọc file…" tự bỏ."""
+    vt = win.video_tab
+    vt.set_ready("<b>Sẵn sàng:</b> 1:00", line="Sẵn sàng · 1:00")
+    assert vt.ready_add.isEnabled()
+    monkeypatch.setattr(win, "_cold_media", lambda: {("fake", 1, 1): "x.mp4"})
+    monkeypatch.setattr(win._prober, "warm", lambda cold: None)
+    win._probe_inflight.clear()
+    win.recompute()
+    try:
+        assert vt.status_text.full_text() == "Đang đọc file…"
+        assert "Sẵn sàng" not in vt.status_text.full_text()
+        assert not vt.ready_add.isEnabled()
+        assert vt.status_line.property("tone") == ""  # chờ, không phải lỗi
+        vt.set_ready("")  # _recompute_core bắt đầu tính lại sau khi đọc xong
+        assert vt.status_text.full_text() == ""
+        assert vt.ready_add.isEnabled()
+        vt.set_problem("Lỗi thật")
+        vt.set_ready("")  # lỗi thật (không phải chờ) thì vẫn giữ tới khi có kết quả mới
+        assert vt.status_text.full_text() == "Lỗi thật" and not vt.ready_add.isEnabled()
+    finally:
+        win._probe_inflight.clear()
+        win._probe_watchdog.stop()
+        vt.set_ready("<b>Sẵn sàng:</b> 1:00")
+
+
+def test_ready_empty_keeps_editing_label(win):
+    """set_ready("") (tính lại) không trả chữ nút về "Thêm vào hàng đợi" khi đang sửa một mục hàng đợi."""
+    from loopstation.core import render_queue as rq
+    from loopstation.core.project import Project
+    vt = win.video_tab
+    item = rq.QueueItem(project=Project(name="Thử"), output="E:/x/Tập 5.mp4", kind="video", status="pending")
+    win._set_editing(item)
+    try:
+        assert vt.ready_add.text() == "Cập nhật “Tập 5”"
+        vt.set_ready("")
+        assert vt.ready_add.text() == "Cập nhật “Tập 5”"
+        win._recompute_core()
+        assert vt.ready_add.text() == "Cập nhật “Tập 5”"
+    finally:
+        win._set_editing(None)
+    assert vt.ready_add.text() == "Thêm vào hàng đợi"
+
+
+def test_whats_new_is_released_list():
+    """"Có gì mới" là của bản đang chạy (APP_VERSION 2.0.4): tính năng chưa phát hành của nhánh này nằm riêng ở
+    WHATS_NEW_NEXT, chỉ đổi vào khi tăng APP_VERSION. Chỗ đã dời trên giao diện thì chữ trỏ đúng chỗ mới."""
+    from loopstation.ui import help_hub, theme
+    if theme.APP_VERSION != "2.0.4":
+        pytest.skip("đã tăng APP_VERSION — WHATS_NEW phải là danh sách của bản mới")
+    text = " ".join(t + " " + d for _ic, t, d in help_hub.WHATS_NEW)
+    for new in ("Đổi tỉ lệ hàng loạt", "Hàng đợi thành trang riêng", "Thanh bên → Hàng đợi", "Khung xuất ở một chỗ",
+                "Trang Video gọn hơn", "Chỉ tải đoạn", "Âm lượng riêng", "thẻ Khung hình"):
+        assert new not in text, new
+    titles = [t for _ic, t, _d in help_hub.WHATS_NEW]
+    assert titles[:2] == ["Nhạc chạy từ clip nào: một dòng", "Dòng thời gian kiểu Premiere"]
+    assert "Lưu thẳng vào Google Drive an toàn" in titles and "Mất điện cũng không mất việc" in titles
+    assert "Đầu trang Nhạc" in text and "Ngay trên dòng thời gian" not in text
+    assert "Video › Tiếng → Lọc tiếng gốc clip" in text and "Trang Video → Lọc tạp âm" not in text
+    assert "thanh bên → Lọc tạp âm file…" in text
+    nxt = help_hub.WHATS_NEW_NEXT
+    assert nxt and all(len(e) == 3 for e in nxt)
+    assert any(t == "Đổi tỉ lệ hàng loạt" for _ic, t, _d in nxt)
+
+
+def test_no_stale_tab_and_rename_hints():
+    """Thẻ "Tuỳ chọn" đã thành "Độ dài"; Đổi tên mục hàng đợi là nút hiện sẵn trên trang Hàng đợi (F2 vẫn được)."""
+    src = {p: p.read_text(encoding="utf-8") for p in (ROOT / "loopstation").rglob("*.py")}
+    assert not [p.name for p, t in src.items() if "thẻ Tuỳ chọn" in t]
+    mw_src = src[ROOT / "loopstation" / "ui" / "main_window.py"]
+    assert "chuột phải mục" not in mw_src and "Đổi tên… (F2)" not in mw_src
+    assert mw_src.count("nút <b>Đổi tên</b> (hoặc F2)") == 1 and mw_src.count("nút Đổi tên (hoặc F2)") == 1

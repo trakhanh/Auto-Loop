@@ -74,6 +74,39 @@ def test_sidebar_button_under_download(win):
     win.go_to(0)
 
 
+def test_reframe_new_tag_own_key(win):
+    """MỚI của thẻ Đổi tỉ lệ hàng loạt có khoá riêng new/reframe_seen: mở trang Cắt (thẻ Chia đoạn) chưa tắt;
+    mở thẻ Đổi tỉ lệ (bấm thẻ trên trang hoặc thẻ trang chủ) mới tắt."""
+    import loopstation.ui.main_window as mw
+    pump(2.5)  # dự án trống mở xong thì app tự về trang Bắt đầu — đợi xong rồi mới thử
+    win.go_to(0)
+    win.cut_page.set_tab("split")
+    assert win.settings.value("new/reframe_seen") in (None, "")
+    assert not win.home.cards["reframe"].new_tag.isHidden()
+    win.go_to(mw.CUT_PAGE)  # mở trang Cắt ở thẻ Chia đoạn
+    pump()
+    assert win.settings.value("new/cut_seen") == "1"
+    assert win.home.cards["cut"].new_tag.isHidden() and win.home.cards["frames"].new_tag.isHidden()
+    assert not win.home.cards["reframe"].new_tag.isHidden()  # vẫn ở thẻ Chia đoạn
+    win.cut_page.set_tab("reframe")  # như bấm thẻ Đổi tỉ lệ trên trang
+    pump()
+    assert win.settings.value("new/reframe_seen") == "1"
+    assert win.home.cards["reframe"].new_tag.isHidden()
+    win.cut_page.set_tab("split")
+    win.go_to(0)
+
+
+def test_reframe_new_tag_from_home_card(win):
+    win.settings.setValue("new/reframe_seen", "")
+    win.home.cards["reframe"].new_tag.setVisible(True)
+    win._home_choice("reframe")
+    pump()
+    assert win.settings.value("new/reframe_seen") == "1"
+    assert win.home.cards["reframe"].new_tag.isHidden()
+    win.cut_page.set_tab("split")
+    win.go_to(0)
+
+
 def test_home_cards_open_right_tab(win):
     import loopstation.ui.main_window as mw
     assert not win.home.cards["cut"].property("compact") and not win.home.cards["frames"].property("compact")
