@@ -127,9 +127,12 @@ def test_out_size():
 def test_aspect_filter_kinds():
     assert c.aspect_filter(1920, 1080, "keep", "blur") == ""
     blur = c.aspect_filter(1920, 1080, "9:16", "blur")
-    assert "gblur" in blur and "overlay" in blur and "split" in blur
-    assert "pad=1080:1920" in c.aspect_filter(1920, 1080, "9:16", "black")
-    assert "crop=1080:1920" in c.aspect_filter(1920, 1080, "9:16", "crop")
+    assert "boxblur" in blur and "overlay" in blur and "split" in blur
+    from loopstation.core.video_build import fit_chain
+    assert c.aspect_filter(1920, 1080, "9:16", "black") == fit_chain("letterbox", 1080, 1920)
+    assert "pad=1080:1920" in c.aspect_filter(1920, 1080, "9:16", "letterbox")
+    assert c.aspect_filter(1920, 1080, "9:16", "crop") == fit_chain("crop", 1080, 1920)
+    assert c.aspect_filter(1920, 1080, "9:16", "xyz") == fit_chain("blur", 1080, 1920)
 
 
 def test_split_args_exact():
@@ -137,7 +140,7 @@ def test_split_args_exact():
     assert a[a.index("-ss") + 1] == "10.000" and a.index("-ss") < a.index("-i")
     assert a[a.index("-t") + 1] == "5.000"
     assert "h264_nvenc" in a and "0:a?" in a and "aac" in a
-    assert "gblur" in a[a.index("-vf") + 1]
+    assert "boxblur" in a[a.index("-vf") + 1]
     assert a[-1] == "o.mp4"
     assert "-vf" not in c.split_args("a.mp4", c.Segment(0, 5), Path("o.mp4"), INFO, c.SplitSettings(), "libx264")
 
@@ -263,3 +266,51 @@ def test_split_args_hw_device():
 def test_frame_args_hwdec():
     a = c.frame_args("a.mp4", INFO, c.FrameSettings(), Path("x_%04d.jpg"), hwdec="cuda")
     assert a[:2] == ["-hwaccel", "cuda"] and a.index("-hwaccel") < a.index("-i")
+
+
+# ---------- đổi tỉ lệ hàng loạt ----------
+def _info(w, h):
+    from loopstation.core.probe import MediaInfo
+    return MediaInfo(path="a.mp4", duration=10.0, has_video=True, width=w, height=h, fps=25, has_audio=True)
+
+
+def test_reframe_size():
+    rs = c.ReframeSettings
+    assert c.reframe_size(1920, 1080, "1:1", "1080") == (1080, 1080)
+    assert c.reframe_size(2560, 1440, "1:1", "source") == (1440, 1440)
+    assert c.reframe_size(1080, 1920, "9:16", "720") == (720, 1280)
+    assert rs().aspect == "1:1" and rs().size == "1080" and rs().fit == "blur" and not rs().open_after
+
+
+def test_reframe_mode():
+    s = c.ReframeSettings("1:1", "1080", "blur")
+    assert c.reframe_mode(_info(1080, 1080), s) == "copy"
+    assert c.reframe_mode(_info(1440, 1440), s) == "encode"
+
+
+def test_reframe_args_uses_fit_chain():
+    from loopstation.core.video_build import fit_chain
+    s = c.ReframeSettings("1:1", "1080", "crop_l")
+    a = c.reframe_args("a.mp4", _info(1920, 1080), s, Path("o.mp4"), "libx264")
+    assert a[a.index("-vf") + 1] == fit_chain("crop_l", 1080, 1080)
+    assert "-ss" not in a and "-t" not in a and "aac" in a
+    b = c.reframe_args("a.mp4", _info(1080, 1080), s, Path("o.mp4"), "libx264", mode="copy")
+    assert "-vf" not in b and b[b.index("-c") + 1] == "copy" and "+faststart" in b
+
+
+def test_reframe_dir_mirrors_root(tmp_path):
+    assert c.reframe_dir(tmp_path, "D:/Clip/con/a.mp4", "D:/Clip") == tmp_path / "Clip" / "con"
+    assert c.reframe_dir(tmp_path, "D:/Clip/con/a.mp4", None) == tmp_path
+
+
+def test_unique_file_never_overwrites(tmp_path):
+    assert c.unique_file(tmp_path, "a 1x1", "mp4") == tmp_path / "a 1x1.mp4"
+    (tmp_path / "a 1x1.mp4").write_bytes(b"x")
+    assert c.unique_file(tmp_path, "a 1x1", "mp4") == tmp_path / "a 1x1 (2).mp4"
+
+
+def test_normalize_fit_and_suffix():
+    assert c.normalize_fit("black") == "letterbox"
+    assert c.normalize_fit("crop") == "crop"
+    assert c.normalize_fit("xyz") == "blur"
+    assert c.reframe_suffix("1:1") == "1x1" and c.reframe_suffix("9:16") == "9x16"

@@ -13,6 +13,7 @@ from pathlib import Path
 from . import encoders
 from . import hwdec as hwdec_mod  # tham số các hàm dưới cũng tên "hwdec"
 from .probe import MediaInfo
+from .video_build import fit_chain
 
 EPS = 1e-6
 MIN_PIECE = 1.0  # đoạn ngắn hơn 1 giây thì bỏ (hoặc nhập vào đoạn trước)
@@ -229,7 +230,7 @@ def plan_segments(duration: float, s: SplitSettings, rng: random.Random | None =
 
 # ---------- kích thước + đổi tỉ lệ khung ----------
 ASPECTS = ("keep", "9:16", "16:9", "1:1", "4:5")
-FITS = ("blur", "black", "crop")
+FITS = ("letterbox", "blur", "crop", "crop_l", "crop_r")  # cách lấp khung — cùng tên với video_build.fit_chain
 _RATIOS = {"9:16": (9, 16), "16:9": (16, 9), "1:1": (1, 1), "4:5": (4, 5)}
 
 
@@ -249,22 +250,19 @@ def out_size(w: int, h: int, aspect: str) -> tuple[int, int]:
     return _ev(long * rw / rh), _ev(long)
 
 
+def normalize_fit(v: str) -> str:
+    """Giá trị cũ "black" → "letterbox"; giá trị lạ → "blur"."""
+    if v == "black":
+        return "letterbox"
+    return v if v in FITS else "blur"
+
+
 def aspect_filter(w: int, h: int, aspect: str, fit: str) -> str:
     """Chuỗi -vf đổi tỉ lệ: nền mờ / viền đen / cắt. "" = giữ nguyên."""
     if aspect not in _RATIOS:
         return ""
     W, H = out_size(w, h, aspect)  # noqa: N806
-    if fit == "black":
-        return (f"scale={W}:{H}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
-                f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:black,setsar=1")
-    if fit == "crop":
-        return f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1"
-    w4, h4 = _ev(W / 4), _ev(H / 4)  # làm mờ trên ảnh nhỏ rồi phóng lên: nhanh, mờ mịn
-    return (f"split=2[bg][fg];"
-            f"[bg]scale={w4}:{h4}:force_original_aspect_ratio=increase,crop={w4}:{h4},gblur=sigma=12,"
-            f"scale={W}:{H}[b];"
-            f"[fg]scale={W}:{H}:force_original_aspect_ratio=decrease:force_divisible_by=2[f];"
-            f"[b][f]overlay=(W-w)/2:(H-h)/2,setsar=1")
+    return fit_chain(normalize_fit(fit), W, H)
 
 
 def speed_plan(encoder: str) -> tuple[str, int]:
@@ -288,13 +286,82 @@ def split_args(src: str, seg: Segment, out: Path, info: MediaInfo, s: SplitSetti
     flt = aspect_filter(info.width, info.height, s.aspect, s.fit)
     if not flt and (info.width % 2 or info.height % 2):  # H.264 4:2:0 không nhận cạnh lẻ (quay màn hình, clip đã cắt)
         flt = "scale=trunc(iw/2)*2:trunc(ih/2)*2"
+    return [*head, *_encode_tail(info, flt, encoder, out)]
+
+
+def _encode_tail(info: MediaInfo, flt: str, encoder: str, out: Path) -> list[str]:
+    """Phần mã hoá chung của cắt đoạn và đổi tỉ lệ: -vf, encoder, âm thanh AAC, đích."""
     gop = max(1, round(float(info.fps or 30) * 2))
     enc = encoders.encoder_args(encoder, "high", gop)
     if encoder == "libx264":  # máy không có card: "slow" của bản xuất dài chậm ~7 lần, clip ngắn up mạng không cần
         enc[enc.index("-preset") + 1] = "veryfast"
-    return [*head, *(["-vf", flt] if flt else []), *enc,
+    return [*(["-vf", flt] if flt else []), *enc,
             "-pix_fmt", encoders.pix_fmt(encoder), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
             str(out)]
+
+
+# ---------- đổi tỉ lệ hàng loạt (cả video, không cắt đoạn) ----------
+REFRAME_ASPECTS = ("9:16", "1:1", "4:5", "16:9")
+REFRAME_SIZES = ("1080", "720", "source")
+
+
+@dataclass
+class ReframeSettings:
+    aspect: str = "1:1"
+    size: str = "1080"
+    fit: str = "blur"
+    open_after: bool = False
+
+
+def reframe_size(w: int, h: int, aspect: str, size: str) -> tuple[int, int]:
+    """Cỡ khung ra. "source" = theo cạnh của clip gốc (out_size); còn lại cạnh ngắn = 1080 / 720."""
+    if size == "source":
+        return out_size(w, h, aspect)
+    return encoders.frame_size(aspect, size)
+
+
+def reframe_mode(info: MediaInfo, s: ReframeSettings) -> str:
+    """"copy" khi clip đã đúng cỡ khung ra (chép nguyên, không mã hoá lại), ngược lại "encode"."""
+    same = reframe_size(info.width, info.height, s.aspect, s.size) == (info.width, info.height)
+    return "copy" if same else "encode"
+
+
+def reframe_suffix(aspect: str) -> str:
+    return aspect.replace(":", "x")
+
+
+def reframe_dir(folder: Path, src: str, root: str | None) -> Path:
+    """Thư mục ra. Có `root` (thêm cả thư mục): giữ nguyên cây con <thư mục>/<tên root>/<đường con>."""
+    folder = Path(folder)
+    if root is None:
+        return folder
+    try:
+        rel = Path(src).parent.relative_to(root)
+    except ValueError:  # clip nằm ngoài root: gom vào thư mục root
+        rel = Path()
+    return folder / Path(root).name / rel
+
+
+def unique_file(d: Path, stem: str, ext: str) -> Path:
+    """<stem>.<ext>; đã có thì "<stem> (2).<ext>", (3)… — không bao giờ ghi đè."""
+    d = Path(d)
+    k = 1
+    while True:
+        cand = d / (f"{stem}.{ext}" if k == 1 else f"{stem} ({k}).{ext}")
+        if not cand.exists():
+            return cand
+        k += 1
+
+
+def reframe_args(src: str, info: MediaInfo, s: ReframeSettings, out: Path, encoder: str,
+                 hwdec: str = "", mode: str = "encode") -> list[str]:
+    """Tham số FFmpeg đổi tỉ lệ cả video. copy: chép nguyên vào .mp4; encode: mã hoá lại theo fit_chain."""
+    maps = ["-map", "0:v:0", "-map", "0:a?"]
+    if mode == "copy":
+        return ["-i", src, *maps, "-c", "copy", "-movflags", "+faststart", str(out)]
+    W, H = reframe_size(info.width, info.height, s.aspect, s.size)  # noqa: N806
+    head = [*(hwdec_mod.args(hwdec) if hwdec else []), "-i", src, *maps]
+    return [*head, *_encode_tail(info, fit_chain(normalize_fit(s.fit), W, H), encoder, out)]
 
 
 # ---------- xuất ảnh ----------
@@ -401,6 +468,7 @@ class RunResult:
     errors: list[str]
     folder: Path
     total: int | None = None  # số đoạn dự định (xuất ảnh: None)
+    mode: str = ""  # đổi tỉ lệ: "copy" (chép nguyên) hay "encode" (mã hoá lại)
 
 
 def _out_seconds(block: dict) -> float | None:
@@ -586,3 +654,49 @@ def extract_frames(runner, src: str, info: MediaInfo, s: FrameSettings, folder: 
     if not files and not errors:
         errors.append("Không lấy được ảnh nào")
     return RunResult(files, errors, d)
+
+
+def reframe_video(runner, src: str, info: MediaInfo, s: ReframeSettings, folder: Path, encoder: str,
+                  root: str | None = None, on_progress=None, hwdec: str = "") -> RunResult:
+    """Đổi tỉ lệ cả một video ra <thư mục>/<tên gốc> <tỉ lệ>.mp4 (không ghi đè). Chép nguyên lỗi → mã hoá lại; card
+    lỗi → CPU. Bị Dừng → xoá file dở, ném CancelledError có `files` rỗng."""
+    from .ffmpeg_tools import CancelledError, FFmpegError
+    d = reframe_dir(folder, src, root)
+    d.mkdir(parents=True, exist_ok=True)
+    stem = f"{Path(src).stem} {reframe_suffix(s.aspect)}"
+    out = unique_file(d, stem, "mp4")
+    mode = reframe_mode(info, s)
+    total = max(info.duration, 0.001)
+
+    def prog(block):
+        t = _out_seconds(block)
+        if t is not None and on_progress:
+            on_progress(min(1.0, max(t, 0.0) / total), "")
+    if on_progress:
+        on_progress(0.0, "")
+    enc, hw = encoder, hwdec
+    err = ""
+    while True:
+        try:
+            runner.ffmpeg(reframe_args(src, info, s, out, enc, hw, mode), on_progress=prog)
+            break
+        except CancelledError as e:
+            out.unlink(missing_ok=True)
+            e.files, e.folder, e.stem, e.total = [], d, stem, 1
+            raise
+        except FFmpegError as e:
+            out.unlink(missing_ok=True)
+            if mode == "copy":  # không chép nguyên được → mã hoá lại
+                mode = "encode"
+            elif hw:  # card không giải mã được → CPU
+                hw = ""
+            elif encoders.is_hardware(enc):  # card không mã hoá được → CPU
+                enc = "libx264"
+            else:
+                err = _last_line(e)
+                break
+    if on_progress:
+        on_progress(1.0, "")
+    if err:
+        return RunResult([], [err], d, 1, mode)
+    return RunResult([out], [], d, 1, mode)

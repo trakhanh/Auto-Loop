@@ -322,3 +322,50 @@ def test_session_limit_runs_alone(media, tmp_path, monkeypatch):
     r = cutter.split_video(ffmpeg_tools.Runner(), str(sample), info, s, tmp_path, "h264_amf", segs, jobs=3)
     assert len(r.files) == 3 and not r.errors
     assert set(used) == {"h264_amf"}  # vẫn dùng card, chỉ bớt số phiên
+
+
+# ---------- đổi tỉ lệ hàng loạt ----------
+def _make(path, size, secs=2, audio=True):
+    from loopstation.core import ffmpeg_tools
+    cmd = [ffmpeg_tools.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc=size={size}:rate=25:duration={secs}"]
+    if audio:
+        cmd += ["-f", "lavfi", "-i", f"sine=frequency=440:duration={secs}"]
+    cmd += ["-c:v", "libx264", "-pix_fmt", "yuv420p"] + (["-c:a", "aac", "-shortest"] if audio else []) + [str(path)]
+    assert ffmpeg_tools.run(cmd).returncode == 0
+
+
+def run_reframe(src, out, aspect="1:1", size="720", fit="crop_l"):
+    from loopstation.core import cutter, ffmpeg_tools, probe
+    info = probe.probe(str(src))
+    s = cutter.ReframeSettings(aspect, size, fit)
+    return cutter.reframe_video(ffmpeg_tools.Runner(), str(src), info, s, out, "libx264")
+
+
+def test_reframe_mixed_orientation(media, tmp_path):
+    from loopstation.core import probe
+    land, port = tmp_path / "ngang.mp4", tmp_path / "doc.mp4"
+    _make(land, "320x180")
+    _make(port, "180x320")
+    out = tmp_path / "out"
+    for f in (land, port):
+        r = run_reframe(f, out)
+        assert not r.errors and r.total == 1 and r.mode == "encode" and len(r.files) == 1
+        assert r.files[0].name == f"{f.stem} 1x1.mp4"
+        i = probe.probe(str(r.files[0]))
+        assert (i.width, i.height) == (720, 720) and i.has_audio
+
+
+def test_reframe_copy_when_already_right(media, tmp_path):
+    src = tmp_path / "vuong.mp4"
+    _make(src, "720x720")
+    r = run_reframe(src, tmp_path / "out")
+    assert r.mode == "copy" and not r.errors
+    assert abs(dur(r.files[0]) - dur(src)) < 0.2
+
+
+def test_reframe_twice_no_overwrite(media, tmp_path):
+    src = tmp_path / "a.mp4"
+    _make(src, "320x180")
+    out = tmp_path / "out"
+    r1, r2 = run_reframe(src, out), run_reframe(src, out)
+    assert r1.files[0].name == "a 1x1.mp4" and r2.files[0].name == "a 1x1 (2).mp4"
