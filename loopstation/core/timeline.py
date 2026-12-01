@@ -8,7 +8,7 @@ from pathlib import Path
 from fractions import Fraction
 
 from . import planner
-from .encoders import RESOLUTIONS
+from .encoders import resolution_size
 from .probe import MediaInfo, frames_at, probe, probe_many
 from .project import MAX_DURATION, Project
 
@@ -113,7 +113,7 @@ def build(project: Project) -> Timeline:
         tl.fps = max((snap_fps(v.fps) for v in videos), default=Fraction(30))
     else:
         tl.fps = Fraction(int(ex.fps))
-    _, w, h = RESOLUTIONS.get(ex.resolution, RESOLUTIONS["1080p"])
+    w, h = resolution_size(ex.resolution)
     if not w:  # theo clip đầu tiên (ảnh nếu không có video)
         ref = first or tl.clip_infos[min(tl.clip_infos)]
         w, h = ref.width // 2 * 2, ref.height // 2 * 2

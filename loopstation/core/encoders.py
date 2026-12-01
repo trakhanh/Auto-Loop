@@ -53,6 +53,54 @@ RESOLUTIONS = {
     "square": ("Vuông 1:1 — 1080×1080", 1080, 1080),
 }
 
+# Khung xuất = tỉ lệ + cỡ (cạnh ngắn). Khoá lưu: khoá cũ nếu trùng RESOLUTIONS, không thì "tỉ lệ@cỡ"
+FRAME_RATIOS = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1), "4:5": (4, 5)}
+FRAME_SIZES = {"720": 720, "1080": 1080, "2k": 1440, "4k": 2160}
+_OLD_KEY_FRAME = {"720p": ("16:9", "720"), "1080p": ("16:9", "1080"), "1440p": ("16:9", "2k"), "4k": ("16:9", "4k"),
+                  "vertical": ("9:16", "1080"), "square": ("1:1", "1080"), "source": ("source", "1080")}
+
+
+def frame_size(ratio: str, size: str) -> tuple[int, int]:
+    """Rộng × cao: cạnh ngắn = cỡ, cạnh dài = cạnh ngắn × tỉ lệ, làm tròn xuống số chẵn."""
+    rw, rh = FRAME_RATIOS.get(ratio, FRAME_RATIOS["16:9"])
+    short = FRAME_SIZES.get(size, FRAME_SIZES["1080"])
+    long_ = short * max(rw, rh) // min(rw, rh) // 2 * 2
+    return (long_, short) if rw > rh else (short, long_) if rh > rw else (short, short)
+
+
+def frame_key(ratio: str, size: str) -> str:
+    if ratio == "source":
+        return "source"
+    w, h = frame_size(ratio, size)
+    for k, (_, rw, rh) in RESOLUTIONS.items():
+        if (rw, rh) == (w, h):
+            return k
+    return f"{ratio}@{size}"
+
+
+def parse_frame_key(key: str) -> tuple[str, str]:
+    if key in _OLD_KEY_FRAME:
+        return _OLD_KEY_FRAME[key]
+    ratio, _, size = str(key).partition("@")
+    if ratio in FRAME_RATIOS and size in FRAME_SIZES:
+        return ratio, size
+    return "16:9", "1080"
+
+
+def resolution_size(key: str) -> tuple[int, int]:
+    """(rộng, cao) của khoá khung; (0, 0) = theo clip đầu."""
+    ratio, size = parse_frame_key(key)
+    return (0, 0) if ratio == "source" else frame_size(ratio, size)
+
+
+def frame_label(key: str) -> str:
+    ratio, size = parse_frame_key(key)
+    if ratio == "source":
+        return "Theo clip đầu"
+    w, h = frame_size(ratio, size)
+    return f"{w}×{h} ({ratio})"
+
+
 def res_name(w: int, h: int) -> str:
     name = {(3840, 2160): "4K", (2560, 1440): "2K", (1920, 1080): "1080p", (1280, 720): "720p"}.get((max(w, h), min(w, h)))
     return (f"{name} dọc" if h > w else name) if name else f"{w}×{h}"
