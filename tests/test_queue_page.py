@@ -98,7 +98,7 @@ def test_sidebar_groups(win):
     assert labels == ["Làm video dài", "Công cụ nhanh", "Hệ thống"]
     texts = [clean(x.text()) for x in order if isinstance(x, QPushButton) and x.objectName() == "nav"]
     assert texts == ["Bắt đầu", "Video", "Nhạc & Nền", "Xuất file", "Hàng đợi", "Tải video", "Cắt & đổi tỉ lệ",
-                     "Đổi tên hàng loạt", "Lọc tạp âm file…", "Xuất hàng loạt…", "Cài đặt", "Hướng dẫn (F1)"]
+                     "Lọc hình", "Đổi tên hàng loạt", "Lọc tạp âm file…", "Xuất hàng loạt…", "Cài đặt", "Hướng dẫn (F1)"]
     # nhãn nhóm đứng đúng chỗ: Làm video dài trước Video, Công cụ nhanh trước Tải video, Hệ thống trước Cài đặt
     assert order.index(win.steps_label) < order.index(win.nav.button(0))
     assert order.index(win.tools_label) < order.index(win.download_btn)

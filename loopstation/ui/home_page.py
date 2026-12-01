@@ -43,6 +43,9 @@ CARDS = [
     ("frames", "image", "success", "Xuất ảnh từ video",
      "Lấy ảnh từ video: theo số ảnh, mỗi N giây, mỗi N khung hình, theo đổi cảnh.",
      "Nhiều video một lần → mỗi video một thư mục ảnh"),
+    ("cull", "cull", "accent", "Lọc hình",
+     "Giữ bản đẹp, loại bản xấu theo từng cảnh (1-vs-1, lưới)",
+     "Phím 1 / 2 chọn nhanh · bản loại vào thư mục rác, Ctrl+Z lấy lại"),
     ("rename", "rename", "warn", "Đổi tên hàng loạt",
      "Đánh số theo cảnh hoặc từng file, xem trước tên mới",
      "5_TakeA → 01_TakeA, không ghi đè, hoàn tác được"),
@@ -167,7 +170,8 @@ class HomePage(QWidget):
         main_lab.setObjectName("h2")
         dl_lab = QLabel("Tải video · Cắt & đổi tỉ lệ")  # QLabel không có bạn: "&" vẽ nguyên văn
         dl_lab.setObjectName("h2")
-        file_lab = QLabel(" · ".join(file_titles))  # "Lọc hình · Đổi tên hàng loạt"
+        # tên chung của hàng (không lặp lại tiêu đề từng thẻ): ảnh / video render đánh số theo cảnh
+        self.file_label = file_lab = QLabel("Ảnh / video render theo cảnh")
         file_lab.setObjectName("h2")
         tool_lab = QLabel("Công cụ khác")
         tool_lab.setObjectName("h2")

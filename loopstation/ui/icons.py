@@ -180,6 +180,11 @@ _PATHS: dict[str, str] = {
         '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>'
         '<circle cx="12" cy="12" r="3"/>'
     ),
+    # hai khung đặt cạnh nhau, khung trái có dấu tích (Lọc hình: giữ bản đẹp)
+    "cull": (
+        '<rect x="2" y="5" width="9" height="14" rx="2"/><rect x="13" y="5" width="9" height="14" rx="2"/>'
+        '<polyline points="4.2 12.2 6.2 14.2 9 10"/>'
+    ),
     # ô tên + con trỏ gõ chữ (Đổi tên hàng loạt)
     "rename": (
         '<rect x="2" y="7" width="15" height="10" rx="2"/>'

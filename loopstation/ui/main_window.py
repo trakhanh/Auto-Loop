@@ -49,12 +49,14 @@ HOME_PAGE = 5  # trang "Bắt đầu" trong self.stack
 DOWNLOAD_PAGE = 6  # trang "Tải video"
 CUT_PAGE = 7  # trang "Cắt & đổi tỉ lệ" (Chia đoạn + Đổi tỉ lệ + Xuất ảnh)
 QUEUE_PAGE = 8  # trang "Hàng đợi" (các video chờ xuất lần lượt)
-RENAME_PAGE = 10  # trang "Đổi tên hàng loạt" (9 để dành cho trang Lọc hình)
+CULL_PAGE = 9  # trang "Lọc hình" (giữ bản đẹp, loại bản xấu theo cảnh)
+RENAME_PAGE = 10  # trang "Đổi tên hàng loạt"
 TOOL_PAGES = {DOWNLOAD_PAGE: "<b>Tải video</b> &nbsp;·&nbsp; YouTube, TikTok, Bilibili, X, Facebook, Instagram…",
               CUT_PAGE: "<b>Cắt &amp; đổi tỉ lệ</b> &nbsp;·&nbsp; chia đoạn, đổi tỉ lệ hàng loạt, xuất ảnh",
+              CULL_PAGE: "<b>Lọc hình</b> &nbsp;·&nbsp; giữ bản đẹp, loại bản xấu theo từng cảnh — 1-vs-1, lưới",
               RENAME_PAGE: "<b>Đổi tên hàng loạt</b> &nbsp;·&nbsp; đánh số theo cảnh hoặc từng file, xem trước tên "
                            "mới"}  # không dùng dự án
-NO_PLAYER_PAGES = (RENAME_PAGE,)  # trang riêng không có trình phát: Space không điều khiển trình phát chính
+NO_PLAYER_PAGES = (CULL_PAGE, RENAME_PAGE)  # trang riêng: Space không điều khiển trình phát chính
 QUEUE_FILE = "queue.json"
 
 
@@ -262,8 +264,17 @@ class MainWindow(QMainWindow):
         self.queue_page = QueuePage()  # trang riêng, không có trình phát bên cạnh (như Cài đặt)
         self.stack.addWidget(self.queue_page)  # chỉ số QUEUE_PAGE
         self.pages = (*self.pages, self.queue_page)
-        self._cull_slot = QWidget()  # chỉ số 9: chỗ của trang Lọc hình (CULL_PAGE)
-        self.stack.addWidget(self._cull_slot)
+        from .cull_page import CullPage
+        self.cull_page = CullPage(self.settings)  # trang riêng, không có trình phát bên cạnh; lưới / 1-vs-1 tự co giãn
+        cl = QScrollArea()  # cửa sổ hẹp / chữ to: trang cuộn được, không đẩy cửa sổ rộng ra
+        cl.setWidget(self.cull_page)
+        cl.setWidgetResizable(True)
+        cl.setFrameShape(QFrame.Shape.NoFrame)
+        self.stack.addWidget(cl)  # chỉ số CULL_PAGE
+        self.pages = (*self.pages, self.cull_page)
+        self.cull_page.notice.connect(lambda text, kind: self.notify(text, kind, 4000))
+        self.cull_page.renameRequested.connect(self._cull_to_rename)
+        self.home.cards["cull"].new_tag.setVisible(str(self.settings.value("new/cull_seen", "")) != "1")
         from .rename_page import RenamePage
         self.rename_page = RenamePage(self.settings)  # trang riêng, không có trình phát bên cạnh (như Cài đặt)
         rp = QScrollArea()
@@ -602,7 +613,12 @@ class MainWindow(QMainWindow):
         self.cut_tool_new = None
         if str(self.settings.value("new/cut_seen", "")) != "1":
             self.cut_tool_new = new_tag_in(self.cut_btn)
-        # (chỗ của nút Lọc hình — CULL_PAGE)
+        self.cull_btn = nav_btn("cull", "Lọc hình", CULL_PAGE,
+                                "Lọc các bản render theo cảnh: giữ bản đẹp, loại bản xấu (1-vs-1, lưới). Bản loại chỉ "
+                                "chuyển vào thư mục rác, Ctrl+Z lấy lại")
+        self.cull_tool_new = None
+        if str(self.settings.value("new/cull_seen", "")) != "1":
+            self.cull_tool_new = new_tag_in(self.cull_btn)
         self.rename_btn = nav_btn("rename", "Đổi tên hàng loạt", RENAME_PAGE,
                                   "Đổi tên nhiều file ảnh / video một lần: đánh số theo cảnh hoặc từng file, xem trước "
                                   "tên mới, hoàn tác được")
@@ -1184,6 +1200,8 @@ class MainWindow(QMainWindow):
             self.download_tool_new.setVisible(not compact and str(self.settings.value("new/download_seen", "")) != "1")
         if getattr(self, "cut_tool_new", None) is not None:
             self.cut_tool_new.setVisible(not compact and str(self.settings.value("new/cut_seen", "")) != "1")
+        if getattr(self, "cull_tool_new", None) is not None:
+            self.cull_tool_new.setVisible(not compact and str(self.settings.value("new/cull_seen", "")) != "1")
         if getattr(self, "rename_tool_new", None) is not None:
             self.rename_tool_new.setVisible(not compact and str(self.settings.value("new/rename_seen", "")) != "1")
 
@@ -1252,6 +1270,9 @@ class MainWindow(QMainWindow):
             self._cut_seen()
             self.cut_page.shown()
             self._reframe_seen()
+        elif index == CULL_PAGE:
+            self._cull_seen()
+            self.cull_page.shown()
         elif index == RENAME_PAGE:
             self._rename_seen()
             self.rename_page.shown()
@@ -1286,6 +1307,8 @@ class MainWindow(QMainWindow):
         elif key in ("cut", "reframe", "frames"):
             self.go_to(CUT_PAGE)
             self.cut_page.set_tab({"cut": "split", "reframe": "reframe", "frames": "frames"}[key])
+        elif key == "cull":
+            self.go_to(CULL_PAGE)
         elif key == "rename":
             self.go_to(RENAME_PAGE)
         elif key == "open":
@@ -2750,6 +2773,19 @@ class MainWindow(QMainWindow):
             for key in ("cut", "frames"):
                 self.home.cards[key].new_tag.hide()
 
+    def _cull_seen(self) -> None:
+        if str(self.settings.value("new/cull_seen", "")) != "1":
+            self.settings.setValue("new/cull_seen", "1")
+            if self.cull_tool_new is not None:
+                self.cull_tool_new.hide()
+            self.home.cards["cull"].new_tag.hide()
+
+    def _cull_to_rename(self, paths: list) -> None:
+        """Lọc hình → "Sang Đổi tên": mở trang Đổi tên với các file đang có trong thư mục, đánh số theo cảnh.
+        Chưa đổi gì cho tới khi người dùng bấm Đổi tên ở trang đó."""
+        self.rename_page.set_files([Path(p) for p in paths], mode="scene")
+        self.go_to(RENAME_PAGE)
+
     def _rename_seen(self) -> None:
         if str(self.settings.value("new/rename_seen", "")) != "1":
             self.settings.setValue("new/rename_seen", "1")
@@ -3103,7 +3139,7 @@ class MainWindow(QMainWindow):
     def _help_action(self, act: str) -> None:
         """Nút “Mở …” trong trang Hướng dẫn → đi tới đúng chỗ."""
         pages = {"home": HOME_PAGE, "video": 0, "music": 1, "export": 2, "settings": 3, "download": DOWNLOAD_PAGE,
-                 "cut": CUT_PAGE, "queue": QUEUE_PAGE, "rename": RENAME_PAGE}
+                 "cut": CUT_PAGE, "queue": QUEUE_PAGE, "cull": CULL_PAGE, "rename": RENAME_PAGE}
         if act in pages:
             if act == "video" and self.mode == "music_only":
                 self.set_mode("video_music")
@@ -3661,6 +3697,7 @@ class MainWindow(QMainWindow):
             self._size_runner.cancel()
         self.video_tab.thumbs.shutdown()
         self.queue_page.shutdown()
+        self.cull_page.shutdown()  # dừng + nhả video đang lọc, dừng luồng tạo ảnh bìa
         self._prober.shutdown()
         ffmpeg_tools.clean_previews()  # bản xem thử nối là file tạm (file còn mở trong trình xem: lần mở app sau xoá)
         self._save_session()
@@ -3675,6 +3712,7 @@ class MainWindow(QMainWindow):
         self._save_queue()
         self.download_page.save()  # Windows tắt máy giữa lúc tải: cờ download/was_running được giữ để lần sau hỏi
         self.cut_page.save()
+        self.cull_page.save()
         self.rename_page.save()
         if self._initial_loaded:
             try:

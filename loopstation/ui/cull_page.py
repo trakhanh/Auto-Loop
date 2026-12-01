@@ -1,0 +1,1312 @@
+"""Trang "Lọc hình": lọc các bản render theo cảnh — giữ bản đẹp, loại bản xấu — đúng cách ChonHinh / RenderRefine của
+anh Khánh (lưới khi cảnh > 2 bản, 1-vs-1 khi còn 2, cùng phím 1–9 / Del / Space / ← → / M / Ctrl+Z, cùng thư mục rác
+.chonhinh_rac), làm rõ hơn và an toàn hơn:
+- nút có in sẵn phím; Del (loại cả cảnh) và "Loại tất cả" hỏi trước;
+- Space phát / dừng cả hai bên cùng lúc; phím không chạy khi đang gõ chữ;
+- trước khi chuyển file vào rác: dừng trình phát đang giữ file, nhả nguồn, chờ ~100 ms (Windows khoá file đang mở);
+- hoàn tác lỗi thì báo tên file; nhớ tiến độ (.ktls_cull.json); danh sách cảnh có "Thiếu" / "Đã loại hết";
+- file không có số cảnh: báo số lượng + "Sang Đổi tên để đánh số"; cài đặt hiện ngay trên trang (QSettings cull/*).
+
+Xem docs/superpowers/specs/2026-12-02-loc-hinh-doi-ten-design.md mục 3, 4, 6. Lõi ở core/scenes.py + core/culling.py; phần
+media (ô lưới, cặp 1-vs-1, ảnh bìa) ở cull_media.py."""
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import QEvent, QEventLoop, QFile, QSettings, Qt, QTimer, Signal
+from PySide6.QtGui import QBrush, QKeySequence
+from PySide6.QtWidgets import (
+    QAbstractItemView, QAbstractSpinBox, QApplication, QComboBox, QFrame, QGridLayout, QGroupBox, QHBoxLayout,
+    QHeaderView, QLabel, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSpinBox,
+    QStackedWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+)
+
+from ..core import culling, scenes
+from . import icons, theme
+from . import widgets as w
+from .cull_media import SPEEDS, GridTile, KeyButton, PairView, PosterLoader, fmt_mb
+from .download_page import Segmented
+from .preview_player import is_typing
+
+TABS = (("cull", "Lọc"),)  # thẻ "Xem lại" thêm sau (Task 6): thanh thẻ tự hiện khi có từ hai thẻ
+GRID_MAX = ((0, "Tất cả"), (2, "2"), (3, "3"), (4, "4"), (6, "6"), (8, "8"), (9, "9"))
+GRID_PLAY = (("hover", "Rê chuột mới phát"), ("all", "Phát tất cả"))
+GRID_PLAY_TIPS = {"hover": "Video trong lưới chỉ phát khi đưa chuột vào ô (nhẹ máy)",
+                  "all": "Mọi video trong lưới phát cùng lúc, tự lặp lại"}
+SOUND = (("off", "Tắt"), ("on", "Bật"))
+COUNT_MODES = (("auto", "Tự đoán"), ("manual", "Nhập tay"))
+COUNT_TIPS = {"auto": "Số cảnh = số dòng kịch bản hoặc số cảnh lớn nhất trong tên file, lấy số lớn hơn",
+              "manual": "Tự gõ tổng số cảnh — để biết cả các cảnh cuối chưa có file"}
+SEEK_MS = 5000
+RELEASE_MS = 100  # chờ Windows nhả file sau khi dừng trình phát
+SCRIPT_DEBOUNCE_MS = 250
+SCENE_ROLE = Qt.ItemDataRole.UserRole
+STATUS_TONE = {"done": "success_text", "active": "accent_text", "pending": "text_2", "missing": "danger_text",
+               "discarded": "warn_text"}
+
+
+def _speed_label(v: float) -> str:
+    return f"{v:g}".replace(".", ",") + "×"
+
+
+def _to_os_trash(p: Path) -> bool:
+    """Thùng rác Windows (Qt); PySide trả bool hoặc (bool, đường dẫn trong Thùng rác) tuỳ bản."""
+    r = QFile.moveToTrash(str(p))
+    return bool(r[0] if isinstance(r, tuple) else r)
+
+
+class ScriptEdit(QPlainTextEdit):
+    """Ô dán kịch bản: dán xong hoặc bấm Esc thì thôi gõ, để phím 1–9 dùng được ngay (như ChonHinh)."""
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        if e.key() == Qt.Key.Key_Escape:
+            self.clearFocus()
+            return
+        super().keyPressEvent(e)
+        if e.matches(QKeySequence.StandardKey.Paste):
+            self.clearFocus()
+
+
+class CullPage(QWidget):
+    notice = Signal(str, str)  # (văn bản, "ok" | "info" | "warn" | "error")
+    renameRequested = Signal(list)  # [Path] file media đang có trong thư mục (không tính rác)
+
+    def __init__(self, settings: QSettings, parent=None):
+        super().__init__(parent)
+        self.settings = settings
+        self.undo_stack = culling.UndoStack(50)  # Lọc và Xem lại dùng chung
+        self._folder: Path | None = None
+        self._groups: dict[int, list[Path]] = {}
+        self._no_scene: list[Path] = []
+        self._trashed: set[int] = set()
+        self._trash_n, self._trash_bytes = 0, 0
+        self._progress: dict[int, int] = {}
+        self._scene: int | None = None
+        self._offset = 0  # "Lượt tiếp theo": xoay danh sách bản của cảnh đang lọc
+        self._force_pair = False
+        self._view = "empty"
+        self._shown: list[Path] = []  # các bản đang hiện trong lưới
+        self._pair_paths: list[Path] | None = None
+        self._tiles: list[GridTile] = []
+        self._script: list[str] = []
+        self._busy = False
+        self._loading = True
+        self._filtering = False
+        self._stale = False
+        self.loader = PosterLoader(self)
+        self._script_timer = QTimer(self)
+        self._script_timer.setSingleShot(True)
+        self._script_timer.setInterval(SCRIPT_DEBOUNCE_MS)
+        self._script_timer.timeout.connect(self._apply_script)
+        self._build()
+        self._load_settings()
+        self._loading = False
+        self._apply_script(save=False)
+        self._render()
+        self.setAcceptDrops(True)
+        theme.on_change(self, lambda pg: pg._refresh_side())
+
+    # ================================================================ dựng giao diện
+    def _build(self) -> None:
+        lay = QVBoxLayout(self)
+        theme.page_layout(lay)
+        lay.setSpacing(theme.SP['md'])
+
+        top = QHBoxLayout()
+        top.setSpacing(theme.SP['sm'])
+        self.tabs = Segmented(TABS, TABS[0][0])
+        self.tabs.setVisible(len(TABS) > 1)
+        self.tabs.currentIndexChanged.connect(lambda i: self.tab_stack.setCurrentIndex(i))
+        self.open_btn = QPushButton("Mở thư mục…")
+        theme.tag(self.open_btn, variant="tonal")
+        self.open_btn.setIcon(icons.icon("folder", 15, "accent_text"))
+        self.open_btn.setToolTip("Chọn thư mục chứa các bản render (1_TakeA.mp4, 1_TakeB.mp4…). Kéo thả thư mục vào "
+                                 "trang cũng được")
+        self.open_btn.clicked.connect(self._pick_folder)
+        self.folder_label = w.ElidedLabel("", Qt.TextElideMode.ElideMiddle)
+        self.folder_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.folder_label.setObjectName("muted")
+        self.explorer_btn = QPushButton("Mở trong Explorer")
+        theme.tag(self.explorer_btn, variant="ghost")
+        self.explorer_btn.setIcon(icons.icon("folder", 15))
+        self.explorer_btn.setToolTip("Mở thư mục đang lọc trong Explorer")
+        self.explorer_btn.clicked.connect(self._open_explorer)
+        self.rename_btn = QPushButton("Sang Đổi tên")
+        theme.tag(self.rename_btn, variant="ghost")
+        self.rename_btn.setIcon(icons.icon("rename", 15))
+        self.rename_btn.setToolTip("Mở trang Đổi tên hàng loạt với các file đang có trong thư mục (không tính rác), "
+                                   "đánh số theo cảnh. Chưa đổi gì cho tới khi bấm Đổi tên ở trang đó")
+        self.rename_btn.clicked.connect(self.go_rename)
+        self.trash_btn = QPushButton("Dọn rác tạm")
+        theme.tag(self.trash_btn, variant="ghost")
+        self.trash_btn.setIcon(icons.icon("trash", 15))
+        self.trash_btn.clicked.connect(self.empty_trash)
+        top.addWidget(self.tabs)
+        top.addWidget(self.open_btn)
+        top.addWidget(self.folder_label, 1)
+        self.tool_row = QHBoxLayout()  # chỗ cho nút Xuất báo cáo / Chép file đã giữ (thẻ Xem lại)
+        self.tool_row.setSpacing(theme.SP['xs'])
+        top.addLayout(self.tool_row)
+        top.addWidget(self.explorer_btn)
+        top.addWidget(self.rename_btn)
+        top.addWidget(self.trash_btn)
+        lay.addLayout(top)
+
+        self.tab_stack = QStackedWidget()
+        self.tab_stack.addWidget(self._build_cull_tab())
+        lay.addWidget(self.tab_stack, 1)
+
+        foot = QHBoxLayout()
+        foot.setSpacing(theme.SP['md'])
+        self.progress_label = QLabel("")
+        self.progress_label.setObjectName("muted")
+        self.progress_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setTextVisible(False)
+        self.progress_bar.setFixedHeight(6)
+        foot.addWidget(self.progress_label)
+        foot.addWidget(self.progress_bar, 1)
+        lay.addLayout(foot)
+
+    def _build_cull_tab(self) -> QWidget:
+        tab = QWidget()
+        body = QHBoxLayout(tab)
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(theme.SP['lg'])
+
+        center = QVBoxLayout()
+        center.setSpacing(theme.SP['sm'])
+        head = QHBoxLayout()
+        head.setSpacing(theme.SP['md'])
+        self.head_label = QLabel("Lọc hình")
+        self.head_label.setObjectName("h2")
+        self.head_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.script_line_label = w.ElidedLabel("")
+        self.script_line_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.script_line_label.setObjectName("muted")
+        self.undo_btn = QPushButton("Hoàn tác")
+        theme.tag(self.undo_btn, variant="ghost")
+        self.undo_btn.setIcon(icons.icon("undo", 15))
+        self.undo_btn.setToolTip("Trả lại lần loại / giữ / bỏ qua vừa rồi (Ctrl+Z) — tối đa 50 bước")
+        self.undo_btn.clicked.connect(self.undo)
+        head.addWidget(self.head_label)
+        head.addWidget(self.script_line_label, 1)
+        head.addWidget(self.undo_btn)
+        center.addLayout(head)
+
+        self.view_stack = QStackedWidget()
+        self.empty_view = self._build_empty()
+        self.grid_view = self._build_grid()
+        self.pair_view = self._build_pair()
+        self.done_view = self._build_done()
+        for v in (self.empty_view, self.grid_view, self.pair_view, self.done_view):
+            self.view_stack.addWidget(v)
+        center.addWidget(self.view_stack, 1)
+        body.addLayout(center, 1)
+
+        self.side_card = self._build_side()
+        self.side_scroll = QScrollArea()
+        self.side_scroll.setWidget(self.side_card)
+        self.side_scroll.setWidgetResizable(True)
+        self.side_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.side_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.side_scroll.setFixedWidth(theme.px(340))
+        body.addWidget(self.side_scroll)
+        return tab
+
+    def _centered_box(self) -> tuple[QGroupBox, QVBoxLayout]:
+        box = QGroupBox()
+        v = QVBoxLayout(box)
+        v.setContentsMargins(24, 24, 24, 24)
+        v.setSpacing(theme.SP['md'])
+        v.addStretch(1)
+        return box, v
+
+    def _build_empty(self) -> QWidget:
+        box, v = self._centered_box()
+        ic = QLabel()
+        icons.bind(ic, "image", 44, "accent_text")
+        ic.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_title = QLabel("Kéo thả thư mục render vào đây")
+        self.empty_title.setObjectName("h2")
+        self.empty_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_title.setWordWrap(True)
+        self.empty_hint = w.muted("Lọc hình nhóm file theo số đầu tên: 1_TakeA.mp4, 1_TakeB.mp4 = cảnh 1. Cảnh nhiều bản "
+                                  "hiện thành lưới, còn 2 bản thì so 1-vs-1. File bị loại chỉ chuyển vào thư mục ẩn "
+                                  ".chonhinh_rac trong thư mục đó — Ctrl+Z để lấy lại.")
+        self.empty_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        btns = QHBoxLayout()
+        btns.addStretch(1)
+        self.empty_open_btn = QPushButton("Mở thư mục…")
+        theme.tag(self.empty_open_btn, variant="primary")
+        self.empty_open_btn.setIcon(icons.icon("folder", 15, "white"))
+        self.empty_open_btn.setToolTip("Chọn thư mục chứa các bản render")
+        self.empty_open_btn.clicked.connect(self._pick_folder)
+        self.empty_rename_btn = QPushButton("Sang Đổi tên để đánh số")
+        theme.tag(self.empty_rename_btn, variant="tonal")
+        self.empty_rename_btn.setToolTip("Mở trang Đổi tên hàng loạt với các file này, đánh số theo cảnh")
+        self.empty_rename_btn.clicked.connect(self.go_rename)
+        btns.addWidget(self.empty_open_btn)
+        btns.addWidget(self.empty_rename_btn)
+        btns.addStretch(1)
+        for x in (ic, self.empty_title, self.empty_hint):
+            v.addWidget(x)
+        v.addLayout(btns)
+        v.addStretch(1)
+        return box
+
+    def _build_grid(self) -> QWidget:
+        page = QWidget()
+        v = QVBoxLayout(page)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(theme.SP['sm'])
+        self.grid_host = QWidget()
+        self.grid = QGridLayout(self.grid_host)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setSpacing(theme.SP['md'])
+        v.addWidget(self.grid_host, 1)
+        bar = QHBoxLayout()
+        bar.setSpacing(theme.SP['sm'])
+        self.grid_hint = w.ElidedLabel("Phím 1–9 loại ô có số đó · Ctrl+Z hoàn tác · còn 2 bản thì tự sang so 1-vs-1")
+        self.grid_hint.setObjectName("muted")  # một dòng, hẹp thì rút gọn "…" (đủ chữ trong tooltip)
+        self.next_btn = QPushButton("Lượt tiếp theo")
+        theme.tag(self.next_btn, variant="ghost")
+        self.next_btn.setIcon(icons.icon("arrow_right", 15))
+        self.next_btn.setToolTip("Lưới đang giới hạn số ô: xem các bản còn lại của cảnh này")
+        self.next_btn.clicked.connect(self.next_batch)
+        self.pair_btn = QPushButton("So 1-vs-1")
+        theme.tag(self.pair_btn, variant="ghost")
+        self.pair_btn.setToolTip("So hai bản đầu của lưới cạnh nhau, to hơn. Chọn xong sẽ quay lại lưới nếu cảnh còn "
+                                 "nhiều hơn 2 bản")
+        self.pair_btn.clicked.connect(self.force_pair)
+        self.trash_all_btn = QPushButton("Loại tất cả bản đang hiện")
+        theme.tag(self.trash_all_btn, variant="danger")
+        self.trash_all_btn.setIcon(icons.icon("trash", 15, "danger_text"))
+        self.trash_all_btn.setToolTip("Chuyển mọi bản đang hiện trong lưới vào thư mục rác (hỏi trước, Ctrl+Z để lấy "
+                                      "lại)")
+        self.trash_all_btn.clicked.connect(self.grid_trash_all)
+        bar.addWidget(self.grid_hint, 1)
+        bar.addWidget(self.next_btn)
+        bar.addWidget(self.pair_btn)
+        bar.addWidget(self.trash_all_btn)
+        v.addLayout(bar)
+        return page
+
+    def _build_pair(self) -> QWidget:
+        page = QWidget()
+        v = QVBoxLayout(page)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(theme.SP['sm'])
+        self.pair = PairView()
+        v.addWidget(self.pair, 1)
+        row = QHBoxLayout()
+        row.setSpacing(theme.SP['lg'])
+        self.keep_left_btn = KeyButton("1", "Giữ trái", "Giữ bản bên trái, loại bản bên phải (phím 1)")
+        self.keep_right_btn = KeyButton("2", "Giữ phải", "Giữ bản bên phải, loại bản bên trái (phím 2)")
+        for b in (self.keep_left_btn, self.keep_right_btn):
+            theme.tag(b, variant="tonal")
+        self.keep_left_btn.clicked.connect(self.keep_left)
+        self.keep_right_btn.clicked.connect(self.keep_right)
+        row.addWidget(self.keep_left_btn, 1)
+        row.addWidget(self.keep_right_btn, 1)
+        v.addLayout(row)
+        row2 = QHBoxLayout()
+        row2.setSpacing(theme.SP['sm'])
+        self.keep_both_btn = KeyButton("3", "Giữ cả hai", "Giữ cả hai bản, sang cảnh sau (phím 3)")
+        self.skip_btn = KeyButton("4", "Bỏ qua", "Chưa chọn, sang cảnh sau — mở lại thư mục vẫn nhớ (phím 4)")
+        self.trash_both_btn = KeyButton("5", "Loại cả hai", "Chuyển cả hai bản vào thư mục rác (phím 5)")
+        self.trash_scene_btn = KeyButton("Del", "Loại cả cảnh", "Chuyển mọi bản của cảnh này vào thư mục rác — hỏi "
+                                                                "trước (phím Del)")
+        for b in (self.keep_both_btn, self.skip_btn):
+            theme.tag(b, variant="ghost")
+        for b in (self.trash_both_btn, self.trash_scene_btn):
+            b.set_danger()
+        self.keep_both_btn.clicked.connect(self.keep_both)
+        self.skip_btn.clicked.connect(self.skip)
+        self.trash_both_btn.clicked.connect(self.trash_both)
+        self.trash_scene_btn.clicked.connect(self.trash_scene)
+        row2.addStretch(1)
+        for b in (self.keep_both_btn, self.skip_btn, self.trash_both_btn, self.trash_scene_btn):
+            row2.addWidget(b)
+        row2.addStretch(1)
+        v.addLayout(row2)
+        hint = w.muted("Space phát / dừng cả hai · ← → tua 5 giây · M tắt tiếng · lăn chuột trên ảnh để phóng, kéo để "
+                       "di chuyển (hai bên theo nhau) · Ctrl+Z hoàn tác")
+        hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        v.addWidget(hint)
+        return page
+
+    def _build_done(self) -> QWidget:
+        box, v = self._centered_box()
+        ic = QLabel()
+        icons.bind(ic, "check", 44, "success_text")
+        ic.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.done_title = QLabel("Đã lọc xong")
+        self.done_title.setObjectName("h2")
+        self.done_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.done_report = QLabel("")
+        self.done_report.setObjectName("muted")
+        self.done_report.setWordWrap(True)
+        self.done_report.setTextFormat(Qt.TextFormat.PlainText)
+        self.done_report.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.done_missing = QLabel("")
+        self.done_missing.setObjectName("muted")
+        self.done_missing.setWordWrap(True)
+        self.done_missing.setTextFormat(Qt.TextFormat.PlainText)
+        self.done_missing.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.done_gone = QLabel("")
+        self.done_gone.setObjectName("muted")
+        self.done_gone.setWordWrap(True)
+        self.done_gone.setTextFormat(Qt.TextFormat.PlainText)
+        self.done_gone.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        theme.tag(self.done_gone, tone="warn")
+        self.done_actions = QHBoxLayout()  # Task 6 thêm Xuất báo cáo / Chép file đã giữ vào hàng này
+        self.done_actions.setSpacing(theme.SP['sm'])
+        self.done_rename_btn = QPushButton("Sang Đổi tên")
+        theme.tag(self.done_rename_btn, variant="primary")
+        self.done_rename_btn.setIcon(icons.icon("rename", 15, "white"))
+        self.done_rename_btn.setToolTip("Đánh số lại các file đã giữ ở trang Đổi tên hàng loạt (xem trước, chưa đổi "
+                                        "gì)")
+        self.done_rename_btn.clicked.connect(self.go_rename)
+        self.done_restart_btn = QPushButton("Lọc lại từ đầu")
+        theme.tag(self.done_restart_btn, variant="ghost")
+        self.done_restart_btn.setIcon(icons.icon("refresh", 15))
+        self.done_restart_btn.setToolTip("Quên các cảnh đã Giữ cả hai / Bỏ qua để lọc lại từ cảnh 1. Không đụng file")
+        self.done_restart_btn.clicked.connect(self.restart_progress)
+        self.done_actions.addStretch(1)
+        self.done_actions.addWidget(self.done_rename_btn)
+        self.done_actions.addWidget(self.done_restart_btn)
+        self.done_actions.addStretch(1)
+        for x in (ic, self.done_title, self.done_report, self.done_missing, self.done_gone):
+            v.addWidget(x)
+        v.addLayout(self.done_actions)
+        v.addStretch(1)
+        return box
+
+    def _label(self, lay: QVBoxLayout, text: str, gap: bool = True) -> QLabel:
+        lab = QLabel(text)
+        lab.setObjectName("fieldLabel")
+        if gap:
+            lay.addSpacing(theme.SP['md'])
+        lay.addWidget(lab)
+        return lab
+
+    def _build_side(self) -> QWidget:
+        card = QGroupBox("Cảnh")
+        v = QVBoxLayout(card)
+        v.setContentsMargins(14, 30, 14, 14)
+        v.setSpacing(theme.SP['xs'])
+
+        self._label(v, "Tổng số cảnh", gap=False)
+        row = QHBoxLayout()
+        row.setSpacing(theme.SP['sm'])
+        self.count_mode_box = Segmented(COUNT_MODES, "auto", COUNT_TIPS)
+        self.count_mode_box.currentIndexChanged.connect(self._count_mode_changed)
+        self.count_spin = QSpinBox()
+        self.count_spin.setRange(1, 9999)
+        self.count_spin.setMinimumWidth(theme.px(80))
+        self.count_spin.setToolTip("Tổng số cảnh (Nhập tay) — cảnh không có file sẽ hiện Thiếu")
+        self.count_spin.valueChanged.connect(self._count_changed)
+        row.addWidget(self.count_mode_box, 1)
+        row.addWidget(self.count_spin)
+        v.addLayout(row)
+        self.count_hint = w.muted("")
+        self.count_hint.setTextFormat(Qt.TextFormat.PlainText)
+        v.addWidget(self.count_hint)
+
+        self._label(v, "Kịch bản")
+        self.script_edit = ScriptEdit()
+        self.script_edit.setPlaceholderText("Dán kịch bản vào đây — mỗi dòng là một cảnh. Dán xong bấm phím 1, 2… được "
+                                            "ngay (Esc để thôi gõ)")
+        self.script_edit.setFixedHeight(theme.px(110))
+        self.script_edit.textChanged.connect(lambda: self._loading or self._script_timer.start())
+        v.addWidget(self.script_edit)
+
+        lrow = QHBoxLayout()
+        lrow.setSpacing(theme.SP['sm'])
+        lab = QLabel("Danh sách cảnh")
+        lab.setObjectName("fieldLabel")
+        self.restart_btn = QPushButton("Lọc lại từ đầu")
+        theme.tag(self.restart_btn, variant="ghost")
+        self.restart_btn.setIcon(icons.icon("refresh", 14))
+        self.restart_btn.setToolTip("Quên các cảnh đã Giữ cả hai / Bỏ qua để lọc lại từ cảnh 1. Không đụng file")
+        self.restart_btn.clicked.connect(self.restart_progress)
+        lrow.addWidget(lab)
+        lrow.addStretch(1)
+        lrow.addWidget(self.restart_btn)
+        v.addSpacing(theme.SP['md'])
+        v.addLayout(lrow)
+        self.scene_list = QTreeWidget()
+        self.scene_list.setHeaderLabels(["Cảnh", "Kịch bản", "Trạng thái"])
+        self.scene_list.setRootIsDecorated(False)
+        self.scene_list.setUniformRowHeights(True)
+        self.scene_list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.scene_list.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.scene_list.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # phím 1–9 / ← → luôn là phím lọc
+        self.scene_list.setMinimumHeight(theme.px(220))
+        self.scene_list.setToolTip("")
+        self.scene_list.itemClicked.connect(self._scene_clicked)
+        hd = self.scene_list.header()
+        hd.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        hd.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        hd.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        hd.setStretchLastSection(False)
+        v.addWidget(self.scene_list, 1)
+        self.no_scene_label = w.muted("")
+        self.no_scene_label.setTextFormat(Qt.TextFormat.PlainText)
+        theme.tag(self.no_scene_label, tone="warn")
+        self.no_scene_btn = QPushButton("Sang Đổi tên để đánh số")
+        theme.tag(self.no_scene_btn, variant="tonal")
+        self.no_scene_btn.setIcon(icons.icon("rename", 14, "accent_text"))
+        self.no_scene_btn.setToolTip("File không có số cảnh ở đầu tên thì không lọc được. Mở trang Đổi tên hàng loạt "
+                                     "với các file của thư mục để đánh số")
+        self.no_scene_btn.clicked.connect(self.go_rename)
+        v.addWidget(self.no_scene_label)
+        v.addWidget(self.no_scene_btn, 0, Qt.AlignmentFlag.AlignLeft)
+
+        self._label(v, "Số ô lưới")
+        self.grid_max_box = Segmented(GRID_MAX, 0, None, columns=4)
+        self.grid_max_box.setToolTip("Cảnh nhiều bản: lưới hiện tối đa bấy nhiêu ô; còn lại xem bằng Lượt tiếp theo")
+        self.grid_max_box.currentIndexChanged.connect(self._grid_setting)
+        v.addWidget(self.grid_max_box)
+        self._label(v, "Video trong lưới")
+        self.grid_play_box = Segmented(GRID_PLAY, "hover", GRID_PLAY_TIPS)
+        self.grid_play_box.currentIndexChanged.connect(self._grid_setting)
+        v.addWidget(self.grid_play_box)
+        srow = QHBoxLayout()
+        srow.setSpacing(theme.SP['sm'])
+        sv1, sv2 = QVBoxLayout(), QVBoxLayout()
+        self._label(sv1, "Tốc độ phát", gap=False)
+        self.speed_box = QComboBox()
+        for sp in SPEEDS:
+            self.speed_box.addItem(_speed_label(sp), sp)
+        self.speed_box.setToolTip("Tốc độ phát video khi lọc (lưới và 1-vs-1)")
+        self.speed_box.currentIndexChanged.connect(self._speed_changed)
+        sv1.addWidget(self.speed_box)
+        self._label(sv2, "Âm thanh", gap=False)
+        self.sound_box = Segmented(SOUND, "off", {"off": "Video lọc không có tiếng (M để bật)",
+                                                  "on": "Video lọc có tiếng"})
+        self.sound_box.currentIndexChanged.connect(self._sound_changed)
+        sv2.addWidget(self.sound_box)
+        srow.addLayout(sv1, 1)
+        srow.addLayout(sv2, 1)
+        v.addSpacing(theme.SP['md'])
+        v.addLayout(srow)
+        return card
+
+    # ================================================================ cài đặt
+    def _int(self, key: str, default: int) -> int:
+        try:
+            return int(self.settings.value(key, default))
+        except (TypeError, ValueError):
+            return default
+
+    def _load_settings(self) -> None:
+        s = self.settings
+        mode = str(s.value("cull/count_mode", "auto") or "auto")
+        self.count_mode_box.setCurrentIndex(max(0, self.count_mode_box.findData(mode)))
+        self.count_spin.setValue(max(1, self._int("cull/count", 1)))
+        self.count_spin.setEnabled(self.count_mode_box.currentData() == "manual")
+        self.script_edit.setPlainText(str(s.value("cull/script", "") or ""))
+        gm = self._int("cull/grid_max", 0)
+        self.grid_max_box.setCurrentIndex(max(0, self.grid_max_box.findData(gm)))
+        gp = str(s.value("cull/grid_play", "hover") or "hover")
+        self.grid_play_box.setCurrentIndex(max(0, self.grid_play_box.findData(gp)))
+        try:
+            sp = float(s.value("cull/speed", 1.0))
+        except (TypeError, ValueError):
+            sp = 1.0
+        i = self.speed_box.findData(sp)
+        self.speed_box.setCurrentIndex(i if i >= 0 else self.speed_box.findData(1.0))
+        snd = str(s.value("cull/sound", "off") or "off")
+        self.sound_box.setCurrentIndex(max(0, self.sound_box.findData(snd)))
+
+    def save(self) -> None:
+        """Cửa sổ chính gọi khi đóng app: kịch bản đang gõ dở (chưa hết 250 ms) cũng được nhớ."""
+        if self._script_timer.isActive():
+            self._script_timer.stop()
+            self._apply_script()
+
+    def speed(self) -> float:
+        return float(self.speed_box.currentData() or 1.0)
+
+    def muted(self) -> bool:
+        return self.sound_box.currentData() != "on"
+
+    def grid_max(self) -> int:
+        return int(self.grid_max_box.currentData() or 0)
+
+    def set_grid_max(self, n: int) -> None:
+        i = self.grid_max_box.findData(n)
+        if i >= 0:
+            self.grid_max_box.setCurrentIndex(i)  # Segmented báo đổi → _grid_setting
+
+    def set_count_mode(self, mode: str) -> None:
+        i = self.count_mode_box.findData(mode)
+        if i >= 0:
+            self.count_mode_box.setCurrentIndex(i)  # Segmented báo đổi → _count_mode_changed
+
+    def set_count(self, n: int) -> None:
+        """Nhập tay tổng số cảnh (cũng chuyển sang Nhập tay)."""
+        self.set_count_mode("manual")
+        self.count_spin.setValue(n)  # → _count_changed
+
+    def _count_mode_changed(self, *_a) -> None:
+        mode = self.count_mode_box.currentData()
+        self.count_spin.setEnabled(mode == "manual")
+        if self._loading:
+            return
+        if mode == "manual" and self.settings.value("cull/count") is None:
+            # lần đầu nhập tay: gợi ý số lớn nhất đang biết
+            self.count_spin.blockSignals(True)
+            self.count_spin.setValue(max(1, len(self._script), self._detected_max()))
+            self.count_spin.blockSignals(False)
+        self.settings.setValue("cull/count_mode", mode)
+        if mode == "manual":
+            self.settings.setValue("cull/count", self.count_spin.value())
+        self._refresh_side()
+
+    def _count_changed(self, *_a) -> None:
+        if self._loading:
+            return
+        if self.count_mode_box.currentData() == "manual":
+            self.settings.setValue("cull/count", self.count_spin.value())
+        self._refresh_side()
+
+    def _grid_setting(self, *_a) -> None:
+        if self._loading:
+            return
+        self.settings.setValue("cull/grid_max", self.grid_max())
+        self.settings.setValue("cull/grid_play", self.grid_play_box.currentData())
+        self._offset = 0
+        self._clear_tiles()
+        self._render()
+
+    def _speed_changed(self, *_a) -> None:
+        if self._loading:
+            return
+        self.settings.setValue("cull/speed", self.speed())
+        self.pair.set_speed(self.speed())
+        for t in self._tiles:
+            if t.player is not None:
+                t.player.setPlaybackRate(self.speed())
+            t._speed = self.speed()
+
+    def _sound_changed(self, *_a) -> None:
+        if self._loading:
+            return
+        self.settings.setValue("cull/sound", self.sound_box.currentData())
+        self.pair.set_muted(self.muted())
+        for t in self._tiles:
+            t._muted = self.muted()
+            if t.audio is not None:
+                t.audio.setMuted(self.muted())
+
+    def _apply_script(self, save: bool = True) -> None:
+        text = self.script_edit.toPlainText()
+        self._script = scenes.parse_script(text)
+        if save and not self._loading:
+            self.settings.setValue("cull/script", text)
+        self._refresh_side()
+        self._refresh_head()
+
+    # ================================================================ thư mục
+    def folder(self) -> Path | None:
+        return self._folder
+
+    def scenes(self) -> list[int]:
+        return sorted(self._groups)
+
+    def current_scene(self) -> int | None:
+        return self._scene if self._view in ("grid", "pair") else None
+
+    def view(self) -> str:
+        return self._view
+
+    def tab(self) -> str:
+        return self.tabs.currentData() or TABS[0][0]
+
+    def shown_files(self) -> list[Path]:
+        if self._view == "grid":
+            return list(self._shown)
+        if self._view == "pair":
+            return list(self._pair_paths or [])
+        return []
+
+    def _pick_folder(self) -> None:
+        start = str(self._folder or self.settings.value("cull/last_folder", "") or "")
+        path = w.pick_folder(self, "Chọn thư mục chứa các bản render", start)
+        if path:
+            self.open_folder(path)
+
+    def _open_explorer(self) -> None:
+        if self._folder is None:
+            self.notice.emit("Chưa mở thư mục nào", "info")
+            return
+        w.open_with_default_app(str(self._folder))
+
+    def open_folder(self, path: str) -> None:
+        p = Path(path)
+        if not p.is_dir():
+            self.notice.emit(f"Không thấy thư mục {p}", "warn")
+            return
+        self._release_all()
+        self._clear_tiles()
+        self._folder = p
+        self.settings.setValue("cull/last_folder", str(p))
+        self.undo_stack.clear()
+        self._offset, self._force_pair = 0, False
+        self.folder_label.set_full_text(str(p), str(p))
+        self.rescan()
+
+    def rescan(self) -> None:
+        """Quét lại thư mục, đọc lại tiến độ, nhảy tới cảnh còn cần lọc đầu tiên."""
+        if self._folder is None:
+            self._render()
+            return
+        self._progress = culling.load_progress(self._folder)
+        self._scan()
+        self._scene = None
+        self._goto_open(None)
+        self._render()
+
+    def _scan(self) -> None:
+        files = scenes.scan(self._folder) if self._folder is not None else []
+        self._groups, self._no_scene = scenes.group_by_scene(files)
+        self._trashed = culling.trashed_scenes(self._folder) if self._folder is not None else set()
+        self._trash_n, self._trash_bytes = culling.trash_stats(self._folder) if self._folder is not None else (0, 0)
+
+    def _detected_max(self) -> int:
+        return max(self._groups) if self._groups else 0
+
+    def _open_scenes(self) -> list[int]:
+        return [n for n, fs in self._groups.items() if culling.scene_open(len(fs), self._progress.get(n))]
+
+    def _set_scene(self, n: int | None) -> None:
+        if n != self._scene:
+            self._offset = 0
+            self._force_pair = False
+        self._scene = n
+
+    def _goto_open(self, after: int | None) -> None:
+        """Cảnh còn cần lọc đầu tiên sau `after` (hết thì vòng lại từ đầu); không còn cảnh nào: màn Đã lọc xong."""
+        opens = self._open_scenes()
+        later = [n for n in opens if after is None or n > after]
+        self._set_scene(later[0] if later else (opens[0] if opens else None))
+
+    def _after_change(self, scene: int | None, advance: bool = False) -> None:
+        """Sau mỗi thao tác: quét lại thư mục (Lọc và Xem lại luôn khớp nhau), ở lại cảnh nếu còn từ 2 bản."""
+        self._force_pair = False
+        self._pair_paths = None
+        self._clear_tiles()
+        self._scan()
+        if scene is not None and not advance and len(self._groups.get(scene, [])) >= 2:
+            self._set_scene(scene)
+        else:
+            self._goto_open(scene)
+        self._render()
+
+    def jump_to(self, scene: int) -> None:
+        n = len(self._groups.get(scene, []))
+        if n >= 2:
+            if scene != self._scene:
+                self._release_all()
+                self._clear_tiles()
+                self._pair_paths = None
+            self._set_scene(scene)
+            self._render()
+        elif n == 1:
+            self.notice.emit(f"Cảnh {scene} chỉ còn 1 bản — không cần lọc", "info")
+        elif scene in self._trashed:
+            self.notice.emit(f"Cảnh {scene} đã loại hết — file nằm trong thư mục rác (Ctrl+Z để lấy lại)", "warn")
+        else:
+            self.notice.emit(f"Cảnh {scene} chưa có file nào", "warn")
+
+    def _scene_clicked(self, item: QTreeWidgetItem, _col: int = 0) -> None:
+        n = item.data(0, SCENE_ROLE)
+        if n is not None:
+            self.jump_to(int(n))
+
+    def go_rename(self) -> None:
+        files = scenes.scan(self._folder) if self._folder is not None else []
+        if not files:
+            self.notice.emit("Chưa có file ảnh / video nào để đổi tên — mở thư mục trước", "info")
+            return
+        self._pause_all()
+        self.renameRequested.emit(files)
+
+    # ================================================================ hiển thị
+    def _rotated(self) -> list[Path]:
+        files = list(self._groups.get(self._scene, []))
+        if len(files) <= 2 or not files:
+            self._offset = 0
+            return files
+        k = self._offset % len(files)
+        return files[k:] + files[:k]
+
+    def _render(self) -> None:
+        if self._folder is None or not self._groups:
+            self._show_view("empty")
+        elif self._scene is None:
+            self._show_view("done")
+        else:
+            files = self._rotated()
+            if len(files) > 2 and not self._force_pair:
+                n = self.grid_max()
+                shown = files[:n] if n else files
+                if shown != self._shown or not self._tiles:
+                    self._build_tiles(shown)
+                self.next_btn.setVisible(len(shown) < len(files))
+                self.trash_all_btn.setText(f"Loại {len(shown)} bản đang hiện")
+                self._show_view("grid")
+            else:
+                pair = files[:2]
+                if pair != self._pair_paths:
+                    self._pair_paths = pair
+                    self.pair.show_pair(pair[0], pair[1], self.speed(), self.muted(),
+                                        fade=self.view_stack.currentWidget() is self.pair_view)
+                self._show_view("pair")
+        self._refresh_head()
+        self._refresh_side()
+
+    def _show_view(self, view: str) -> None:
+        if view != "pair":
+            if self.pair.left.path() is not None or self.pair.right.path() is not None:
+                self.pair.clear()  # dừng + nhả file, video không phát sau lưng
+            self._pair_paths = None
+        if view != "grid":
+            self._clear_tiles()
+        self._view = view
+        target = {"empty": self.empty_view, "grid": self.grid_view, "pair": self.pair_view,
+                  "done": self.done_view}[view]
+        first = self.view_stack.currentWidget() is not target
+        self.view_stack.setCurrentWidget(target)
+        if first and view == "pair" and self.pair.isVisible():
+            self.pair.fade()  # đổi từ lưới sang 1-vs-1 cũng mờ dần như đổi cặp
+        if view == "empty":
+            has_odd = self._folder is not None and bool(self._no_scene)
+            if self._folder is None:
+                self.empty_title.setText("Kéo thả thư mục render vào đây")
+            elif has_odd:
+                self.empty_title.setText(f"{len(self._no_scene)} file chưa có số cảnh ở đầu tên")
+            else:
+                self.empty_title.setText("Thư mục này không có ảnh / video nào")
+            self.empty_rename_btn.setVisible(has_odd)
+        elif view == "done":
+            self._fill_done()
+
+    def _clear_tiles(self) -> None:
+        for t in self._tiles:
+            t.release()
+            self.grid.removeWidget(t)
+            t.hide()
+            t.deleteLater()
+        self._tiles = []
+        self._shown = []
+
+    def _build_tiles(self, shown: list[Path]) -> None:
+        self._clear_tiles()
+        self._shown = list(shown)
+        n = len(shown)
+        cols = 2 if n <= 4 else 3 if n <= 6 else 4
+        rows = (n + cols - 1) // cols
+        for r in range(20):
+            self.grid.setRowStretch(r, 1 if r < rows else 0)
+        for c in range(20):
+            self.grid.setColumnStretch(c, 1 if c < cols else 0)
+        mode = self.grid_play_box.currentData() or "hover"
+        for i, p in enumerate(shown):
+            t = GridTile(p, i, self.loader, mode, self.speed(), self.muted())
+            t.trashClicked.connect(lambda path, s=self._scene: self._trash([Path(path)], s))
+            self.grid.addWidget(t, i // cols, i % cols)
+            self._tiles.append(t)
+
+    def _refresh_head(self) -> None:
+        if self._view in ("grid", "pair") and self._scene is not None:
+            n = len(self._groups.get(self._scene, []))
+            self.head_label.setText(f"Cảnh {self._scene} · {n} bản")
+            line = self._script_line(self._scene)
+            if line:
+                self.script_line_label.set_full_text(line, line)
+                theme.tag(self.script_line_label, tone="")
+            else:
+                self.script_line_label.set_full_text("Chưa có dòng kịch bản cho cảnh này")
+                theme.tag(self.script_line_label, tone="warn")
+        else:
+            self.head_label.setText({"done": "Đã lọc xong", "empty": "Lọc hình"}.get(self._view, "Lọc hình"))
+            self.script_line_label.set_full_text("")
+        self.undo_btn.setEnabled(len(self.undo_stack) > 0)
+
+    def _script_line(self, n: int) -> str:
+        return self._script[n - 1] if 1 <= n <= len(self._script) else ""
+
+    def expected(self) -> int:
+        manual = self.count_spin.value() if self.count_mode_box.currentData() == "manual" else None
+        return scenes.expected_scenes(len(self._script), self._detected_max(), manual)
+
+    def scene_status(self, n: int) -> str:
+        files = self._groups.get(n)
+        if files:
+            if n == self._scene and self._view in ("grid", "pair"):
+                return "active"
+            return "pending" if culling.scene_open(len(files), self._progress.get(n)) else "done"
+        return "discarded" if n in self._trashed else "missing"
+
+    def _status_text(self, n: int, st: str) -> str:
+        if st == "done":
+            return "✓ Đã xong"
+        if st == "active":
+            return "● Đang lọc"
+        if st == "pending":
+            return f"{len(self._groups.get(n, []))} bản chờ"
+        if st == "discarded":
+            return "Đã loại hết"
+        return "Thiếu"
+
+    def _scene_numbers(self) -> list[int]:
+        top = max(self.expected(), self._detected_max())
+        return sorted(set(range(1, top + 1)) | set(self._groups))
+
+    def scene_rows(self) -> list[tuple[int, str, str]]:
+        out = []
+        for i in range(self.scene_list.topLevelItemCount()):
+            it = self.scene_list.topLevelItem(i)
+            out.append((int(it.data(0, SCENE_ROLE)), it.text(1), it.text(2)))
+        return out
+
+    def _refresh_side(self) -> None:
+        if not hasattr(self, "scene_list"):
+            return
+        sl = self.scene_list
+        sl.setUpdatesEnabled(False)
+        sl.clear()
+        active_item = None
+        items = []
+        for n in self._scene_numbers():
+            st = self.scene_status(n)
+            line = self._script_line(n)
+            it = QTreeWidgetItem([f"{n:02d}", line, self._status_text(n, st)])
+            it.setData(0, SCENE_ROLE, n)
+            it.setToolTip(1, line)
+            it.setForeground(2, QBrush(theme.qcolor(STATUS_TONE[st])))
+            if st in ("missing", "discarded"):
+                it.setForeground(0, QBrush(theme.qcolor(STATUS_TONE[st])))
+            if st == "active":
+                active_item = it
+            items.append(it)
+        sl.addTopLevelItems(items)
+        sl.setUpdatesEnabled(True)
+        if active_item is not None:
+            sl.setCurrentItem(active_item)
+            QTimer.singleShot(100, lambda it=active_item: self._scroll_scene(it))
+        # file không có số cảnh
+        k = len(self._no_scene)
+        self.no_scene_label.setText(f"{k} file không có số cảnh — không lọc (cần tên kiểu 1_TakeA.mp4)" if k else "")
+        self.no_scene_label.setVisible(bool(k))
+        self.no_scene_btn.setVisible(bool(k))
+        # gợi ý số cảnh
+        d, s = self._detected_max(), len(self._script)
+        if self.count_mode_box.currentData() == "manual":
+            m = self.count_spin.value()
+            hint = (f"Bạn nhập {m} cảnh nhưng thư mục đã có Cảnh {d} — sẽ kiểm tra đến Cảnh {d}." if m < d
+                    else f"Sẽ kiểm tra đủ Cảnh 1 → {m}.")
+        elif self.expected():
+            hint = f"Kiểm tra đến Cảnh {self.expected()} · kịch bản {s} dòng, file tới cảnh {d}"
+        else:
+            hint = "Dán kịch bản hoặc mở thư mục để biết số cảnh."
+        self.count_hint.setText(hint)
+        # tiến độ + rác
+        total = len(self._groups)
+        open_n = len(self._open_scenes())
+        done = total - open_n
+        pct = round(done * 100 / total) if total else 0
+        text = f"{done}/{total} cảnh · còn {open_n} · {pct}%" if total else (
+            "Chưa mở thư mục" if self._folder is None else "Chưa có cảnh nào")
+        if self._trash_n:
+            text += f" · Rác: {self._trash_n} file ({fmt_mb(self._trash_bytes)})"
+        self.progress_label.setText(text)
+        self.progress_bar.setValue(pct)
+        self.trash_btn.setText(f"Dọn rác tạm ({self._trash_n} file · {fmt_mb(self._trash_bytes)})" if self._trash_n
+                               else "Dọn rác tạm")
+        self.trash_btn.setEnabled(self._trash_n > 0)
+        self.trash_btn.setToolTip("Đưa thư mục rác (.chonhinh_rac) vào Thùng rác Windows để giải phóng dung lượng — "
+                                  "hỏi trước; vẫn khôi phục được từ Thùng rác" if self._trash_n
+                                  else "Thư mục rác đang trống")
+        has = self._folder is not None
+        self.explorer_btn.setEnabled(has)
+        self.rename_btn.setEnabled(has)
+        self.restart_btn.setEnabled(has)
+        self.undo_btn.setEnabled(len(self.undo_stack) > 0)
+
+    def _scroll_scene(self, it: QTreeWidgetItem) -> None:
+        try:
+            self.scene_list.scrollToItem(it)
+        except RuntimeError:  # danh sách đã dựng lại
+            pass
+
+    def _fill_done(self) -> None:
+        exp = self.expected()
+        present = set(self._groups)
+        gone = [n for n in scenes.missing_scenes(present, exp) if n in self._trashed]
+        missing = [n for n in scenes.missing_scenes(present, exp) if n not in self._trashed]
+        total = len(self._groups)
+        self.done_title.setText("Đã lọc xong")
+        lines = [f"Đã xem hết {total} cảnh."]
+        if self._trash_n:
+            lines.append(f"Thư mục rác có {self._trash_n} file ({fmt_mb(self._trash_bytes)}) — Dọn rác tạm để giải "
+                         "phóng dung lượng.")
+        self.done_report.setText(" ".join(lines))
+        if missing:
+            text = "Thiếu cảnh " + ", ".join(str(n) for n in missing) + " — cần quay / tạo lại."
+        elif not gone and exp:
+            text = f"Đã kiểm tra Cảnh 1–{exp}: cảnh nào cũng còn ít nhất 1 file."
+        else:
+            text = ""
+        self.done_missing.setText(text)
+        self.done_missing.setVisible(bool(text))
+        theme.tag(self.done_missing, tone="danger" if missing else "success")
+        self.done_gone.setText("Đã loại hết cảnh " + ", ".join(str(n) for n in gone)
+                               + " — file nằm trong thư mục rác (Ctrl+Z hoặc mở .chonhinh_rac để lấy lại)."
+                               if gone else "")
+        self.done_gone.setVisible(bool(gone))
+
+    # ================================================================ phát / nhả
+    def _release_all(self) -> bool:
+        """Dừng mọi trình phát của trang và nhả file. Trả True nếu có trình phát đang giữ file."""
+        held = any(pn.source() for pn in self.pair.panels()) or any(t.source() for t in self._tiles)
+        self.pair.release()
+        for t in self._tiles:
+            t.release()
+        return held
+
+    def _pause_all(self) -> None:
+        for pn in self.pair.panels():
+            pn.set_play(False)
+        for t in self._tiles:
+            if t.player is not None:
+                t.player.pause()
+
+    @staticmethod
+    def _settle(ms: int) -> None:
+        """Chờ Windows nhả file (không nhận phím / chuột trong lúc chờ)."""
+        loop = QEventLoop()
+        QTimer.singleShot(ms, loop.quit)
+        loop.exec(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+
+    # ================================================================ thao tác
+    def _ask(self, title: str, text: str) -> bool:
+        return QMessageBox.question(self, title, text) == QMessageBox.StandardButton.Yes
+
+    def _trash(self, files: list[Path], scene: int | None) -> bool:
+        if self._busy or not files or self._folder is None:
+            return False
+        self._busy = True
+        try:
+            if self._release_all():  # Windows khoá file đang phát: dừng, nhả nguồn, chờ rồi mới chuyển
+                self._settle(RELEASE_MS)
+            try:
+                pairs = culling.move_to_trash(self._folder, files)
+            except OSError as e:
+                self.notice.emit(f"{e} — file có thể đang mở ở phần mềm khác. Đóng phần mềm đó rồi thử lại", "error")
+                self._after_change(scene)
+                return False
+            notes = culling.load_notes(self._folder)
+            moved = {orig.name: notes.pop(orig.name) for orig, _ in pairs if orig.name in notes}
+            if moved:
+                try:
+                    culling.save_notes(self._folder, notes)
+                except OSError:
+                    pass
+            if pairs:
+                self.undo_stack.push(culling.UndoStep(pairs, moved, scene, "trash"))
+                name = pairs[0][0].name if len(pairs) == 1 else f"{len(pairs)} file"
+                self.notice.emit(f"Đã loại {name} · Ctrl+Z để hoàn tác", "ok")
+            self._after_change(scene)
+            return bool(pairs)
+        finally:
+            self._busy = False
+
+    def _pair_files(self) -> list[Path]:
+        return list(self._pair_paths or []) if self._view == "pair" else []
+
+    def keep_left(self) -> None:
+        pf = self._pair_files()
+        if len(pf) == 2:
+            self._trash([pf[1]], self._scene)
+
+    def keep_right(self) -> None:
+        pf = self._pair_files()
+        if len(pf) == 2:
+            self._trash([pf[0]], self._scene)
+
+    def trash_both(self) -> None:
+        pf = self._pair_files()
+        if len(pf) == 2:
+            self._trash(pf, self._scene)
+
+    def _mark(self, kind: str) -> None:
+        if self._busy or self._view != "pair" or self._scene is None or self._folder is None:
+            return
+        s = self._scene
+        self._pause_all()
+        self._progress[s] = len(self._groups.get(s, []))
+        self._save_progress()
+        self.undo_stack.push(culling.UndoStep([], {}, s, kind))
+        self._after_change(s, advance=True)
+
+    def keep_both(self) -> None:
+        self._mark("keep")
+
+    def skip(self) -> None:
+        self._mark("skip")
+
+    def _save_progress(self) -> None:
+        try:
+            culling.save_progress(self._folder, self._progress)
+        except OSError:
+            self.notice.emit("Không ghi được tiến độ vào thư mục (thư mục chỉ đọc?) — vẫn lọc tiếp được, nhưng mở lại "
+                             "sẽ lọc lại các cảnh này", "warn")
+
+    def trash_scene(self) -> None:
+        """Del: loại cả cảnh (mọi bản, kể cả bản đang ẩn ở lượt sau) — hỏi trước."""
+        if self._busy or self._view not in ("grid", "pair") or self._scene is None:
+            return
+        s = self._scene
+        files = list(self._groups.get(s, []))
+        if not files or not self._ask("Loại cả cảnh", f"Chuyển cả {len(files)} bản của cảnh {s} vào thư mục rác?\n"
+                                                      "Vẫn lấy lại được bằng Ctrl+Z."):
+            return
+        self._trash(files, s)
+
+    def grid_trash(self, i: int) -> None:
+        """Loại ô thứ i của lưới (đếm từ 0; phím 1 = ô 0)."""
+        if self._view == "grid" and 0 <= i < len(self._shown):
+            self._trash([self._shown[i]], self._scene)
+
+    def grid_trash_all(self) -> None:
+        if self._busy or self._view != "grid" or not self._shown:
+            return
+        n = len(self._shown)
+        if not self._ask("Loại tất cả bản đang hiện", f"Chuyển cả {n} bản đang hiện của cảnh {self._scene} vào thư mục "
+                                                     "rác?\nVẫn lấy lại được bằng Ctrl+Z."):
+            return
+        self._trash(list(self._shown), self._scene)
+
+    def next_batch(self) -> None:
+        if self._view != "grid":
+            return
+        files = self._groups.get(self._scene, [])
+        n = self.grid_max()
+        if not n or len(files) <= n:
+            return
+        self._offset = (self._offset + n) % len(files)
+        self._render()
+
+    def force_pair(self) -> None:
+        if self._view != "grid":
+            return
+        self._force_pair = True
+        self._render()
+
+    def undo(self) -> None:
+        if self._busy:
+            return
+        step = self.undo_stack.pop()
+        if step is None:
+            self.notice.emit("Không còn gì để hoàn tác", "info")
+            return
+        self._busy = True
+        try:
+            if step.pairs and self._release_all():
+                self._settle(RELEASE_MS)
+            restored, errs = culling.restore(step.pairs)
+            if step.notes and self._folder is not None:
+                notes = culling.load_notes(self._folder)
+                notes.update(step.notes)
+                try:
+                    culling.save_notes(self._folder, notes)
+                except OSError:
+                    pass
+            if step.kind in ("keep", "skip") and step.scene is not None:
+                self._progress.pop(step.scene, None)
+                self._save_progress()
+            if errs:
+                more = f" và {len(errs) - 3} file khác" if len(errs) > 3 else ""
+                self.notice.emit("Không trả lại được: " + "; ".join(errs[:3]) + more, "warn")
+            elif restored:
+                name = restored[0].name if len(restored) == 1 else f"{len(restored)} file"
+                self.notice.emit(f"Đã hoàn tác: trả lại {name}", "ok")
+            else:
+                verb = "Giữ cả hai" if step.kind == "keep" else "Bỏ qua"
+                self.notice.emit(f"Đã hoàn tác {verb} ở cảnh {step.scene}", "ok")
+            self._after_change(step.scene)
+        finally:
+            self._busy = False
+
+    def restart_progress(self) -> None:
+        """Lọc lại từ đầu: chỉ quên tiến độ (Giữ cả hai / Bỏ qua), không đụng file, không đụng ngăn hoàn tác."""
+        if self._folder is None or self._busy:
+            return
+        culling.clear_progress(self._folder)
+        self._progress = {}
+        self._release_all()
+        self._clear_tiles()
+        self._pair_paths = None
+        self._scan()
+        self._scene = None
+        self._goto_open(None)
+        self._render()
+        self.notice.emit("Lọc lại từ cảnh đầu — không file nào bị đụng tới", "info")
+
+    def empty_trash(self) -> None:
+        if self._folder is None or self._busy:
+            return
+        n, size = culling.trash_stats(self._folder)
+        if not n:
+            self.notice.emit("Thư mục rác đang trống", "info")
+            return
+        if not self._ask("Dọn rác tạm", f"Đưa {n} file ({fmt_mb(size)}) vào Thùng rác Windows?\nSau đó không hoàn tác "
+                                        "được trong app, vẫn khôi phục được từ Thùng rác."):
+            return
+        try:
+            k = culling.empty_trash(self._folder, _to_os_trash)
+            self.notice.emit(f"Đã đưa {k} file vào Thùng rác Windows", "ok")
+        except OSError as e:
+            self.notice.emit(str(e), "error")
+        self.undo_stack.clear()
+        self._scan()
+        self._refresh_side()
+        self._refresh_head()
+        if self._view == "done":
+            self._fill_done()
+
+    # ================================================================ phím
+    def _key_action(self, ev):
+        k = ev.key()
+        mods = ev.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+        if k == Qt.Key.Key_Z and mods == Qt.KeyboardModifier.ControlModifier:
+            return self.undo
+        if mods != Qt.KeyboardModifier.NoModifier:
+            return None
+        view = self._view
+        if Qt.Key.Key_1 <= k <= Qt.Key.Key_9:
+            i = int(k) - int(Qt.Key.Key_1)
+            if view == "grid":
+                return (lambda: self.grid_trash(i)) if i < len(self._shown) else None
+            if view == "pair":
+                return (self.keep_left, self.keep_right, self.keep_both, self.skip, self.trash_both, None, None, None,
+                        None)[i]
+            return None
+        if k in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and view in ("grid", "pair"):
+            return self.trash_scene
+        if k == Qt.Key.Key_Space and view in ("grid", "pair"):
+            return self.pair.toggle_play if view == "pair" else (lambda: None)  # lưới: nuốt phím, không bấm nút
+        if view == "pair" and k in (Qt.Key.Key_Left, Qt.Key.Key_Right):
+            return lambda: self.pair.seek_by(SEEK_MS if k == Qt.Key.Key_Right else -SEEK_MS)
+        if view == "pair" and k == Qt.Key.Key_M:
+            return self.pair.toggle_mute
+        return None
+
+    def _accepts_keys(self, obj) -> bool:
+        if not self.isVisible() or self.tab() != "cull" or not isinstance(obj, QWidget):
+            return False
+        if obj.window() is not self.window():
+            return False
+        if QApplication.activeModalWidget() is not None or QApplication.activePopupWidget() is not None:
+            return False
+        o = obj
+        while o is not None:  # ô số đang chọn: phím số / ← → thuộc về ô số
+            if isinstance(o, QAbstractSpinBox):
+                return False
+            o = o.parentWidget()
+        return not is_typing(obj)
+
+    def eventFilter(self, obj, ev) -> bool:  # noqa: N802
+        t = ev.type()
+        if t != QEvent.Type.KeyPress and t != QEvent.Type.ShortcutOverride:
+            return False
+        if self._filtering or not self._accepts_keys(obj):
+            return False
+        act = self._key_action(ev)
+        if act is None:
+            return False
+        if t == QEvent.Type.ShortcutOverride:
+            ev.accept()  # giữ phím cho bước KeyPress (không để nút đang chọn / phím tắt khác giành)
+            return True
+        if ev.isAutoRepeat() and ev.key() not in (Qt.Key.Key_Left, Qt.Key.Key_Right):
+            return True  # giữ phím: không loại liên tiếp nhiều file
+        self._filtering = True
+        try:
+            act()
+        finally:
+            self._filtering = False
+        return True
+
+    def showEvent(self, e) -> None:  # noqa: N802
+        super().showEvent(e)
+        app = QApplication.instance()
+        if app is not None:
+            app.removeEventFilter(self)
+            app.installEventFilter(self)
+        if self._stale:  # đã nhả file lúc ẩn: nạp lại cặp / lưới đang lọc
+            self._stale = False
+            QTimer.singleShot(0, self._render)
+
+    def hideEvent(self, e) -> None:  # noqa: N802
+        super().hideEvent(e)
+        app = QApplication.instance()
+        if app is not None:
+            app.removeEventFilter(self)
+        # sang trang khác (vd Đổi tên) / thu nhỏ cửa sổ: dừng và NHẢ file — Windows không cho đổi tên / chuyển file
+        # đang mở trong trình phát của trang này
+        if self._release_all() or self._tiles:
+            self._clear_tiles()
+            self._pair_paths = None
+            self._stale = True
+
+    def closeEvent(self, e) -> None:  # noqa: N802
+        self.shutdown()
+        super().closeEvent(e)
+
+    def shutdown(self) -> None:
+        self.save()
+        self._release_all()
+        self.loader.shutdown()
+
+    # ================================================================ kéo thả, cửa sổ chính
+    def dragEnterEvent(self, e) -> None:  # noqa: N802
+        if e.mimeData().hasUrls() and not self._busy:
+            e.acceptProposedAction()
+
+    def dropEvent(self, e) -> None:  # noqa: N802
+        for u in e.mimeData().urls():
+            if not u.isLocalFile():
+                continue
+            p = Path(u.toLocalFile())
+            self.open_folder(str(p if p.is_dir() else p.parent))
+            return
+
+    def shown(self) -> None:
+        """Mở trang: lần đầu mở lại thư mục gần nhất (nếu còn); sau đó đọc lại thư mục (có thể vừa đổi tên ở ngoài)."""
+        if self._busy:
+            return
+        if self._folder is None:
+            last = str(self.settings.value("cull/last_folder", "") or "")
+            if last and Path(last).is_dir():
+                self.open_folder(last)
+            else:
+                self._render()
+            return
+        if not self._folder.is_dir():
+            self._release_all()
+            self._folder = None
+            self.folder_label.set_full_text("")
+            self._groups, self._no_scene = {}, []
+            self._render()
+            return
+        self._progress = culling.load_progress(self._folder)
+        self._after_change(self._scene)
+
+    def adapt(self, width: int, height: int = 0) -> None:
+        self.side_scroll.setFixedWidth(theme.px(300) if width < theme.px(1100) else theme.px(340))
