@@ -159,11 +159,11 @@ def test_help_topic_group_listed():
 
 
 def test_download_is_prominent(win):
-    """2c: Tải video là mục riêng ngay dưới Bắt đầu (không lẫn trong Công cụ); thẻ lớn riêng ở trang Bắt đầu."""
+    """Tải video là mục riêng, đứng đầu nhóm Công cụ nhanh (spec 2026-12-01 mục 2); thẻ lớn riêng ở trang Bắt đầu."""
     sv = win.side.layout()
     order = [sv.itemAt(i).widget() for i in range(sv.count()) if sv.itemAt(i).widget() is not None]
     i_home = next(i for i, x in enumerate(order) if x is win.nav.button(5))
-    assert order.index(win.download_btn) < order.index(win.steps_label)
+    assert order.index(win.tools_label) + 1 == order.index(win.download_btn)
     assert order.index(win.download_btn) > i_home
     assert not win.home.cards["download"].property("compact")
 

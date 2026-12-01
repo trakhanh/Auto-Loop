@@ -95,7 +95,7 @@ win = mw.MainWindow()
 win.resize(1500, 950)
 win.show()
 win.queue.clear()
-win.export_tab.set_queue(win.queue)
+win.queue_page.set_queue(win.queue)
 pump(1)
 sp = win.settings_page
 
@@ -198,22 +198,22 @@ for k in range(3):
     pk.export.filename = f"video {k + 1}"
     win.queue.append(rq.QueueItem(project=pk, output=os.path.join(v.export.output_dir, f"video {k + 1}.mp4"),
                                   kind="video", summary="thử", seconds=600))
-win.export_tab.set_queue(win.queue)
+win.queue_page.set_queue(win.queue)
 win._save_queue()
 pump(0.3)
-eta = win.export_tab.q_eta.text()
+eta = win.queue_page.q_eta.text()
 check("giờ xong: còn 3 video · ~15 phút · xong khoảng", "3 video" in eta and "~15 phút" in eta and "xong khoảng" in eta,
       eta)
-check("mỗi mục ghi ước tính", "~5 phút" in win.export_tab.queue.topLevelItem(0).text(3))
-win.go_to(2)
+check("mỗi mục ghi ước tính", "~5 phút" in win.queue_page.queue.topLevelItem(0).text(3))
+win.go_to(8)  # trang Hàng đợi
 pump(0.5)
-win.export_tab.q_eta.parentWidget().grab().save(os.path.join(scratch, "t_queue.png"))
+win.queue_page.q_eta.parentWidget().grab().save(os.path.join(scratch, "t_queue.png"))
 for it in win.queue:
     it.seconds = 40  # (video thử thật chỉ 4 giây; > 30 giây để app đo tốc độ)
 win.run_queue()
 pump(0.3)
-check("nút Tạm dừng hiện khi chạy hàng đợi", win.export_tab.q_pause_btn.isVisibleTo(win.export_tab))
-win.export_tab.q_pause_btn.click()
+check("nút Tạm dừng hiện khi chạy hàng đợi", win.queue_page.pause_btn.isVisibleTo(win.queue_page))
+win.queue_page.pause_btn.click()
 check("chạy 1 video rồi dừng, còn 2 chờ",
       wait_for(lambda: not win._queue_running and win.job is None, 120)
       and [i.status for i in win.queue] == ["done", "pending", "pending"], str([i.status for i in win.queue]))

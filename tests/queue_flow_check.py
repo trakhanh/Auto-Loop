@@ -129,7 +129,7 @@ win = mw.MainWindow()
 win.resize(1500, 950)
 win.show()
 win.queue.clear()
-win.export_tab.set_queue(win.queue)
+win.queue_page.set_queue(win.queue)
 pump(1)
 
 proj = Project(name="Mùa 3", output_kind="video_only")
@@ -170,25 +170,26 @@ pump(0.8)
 check("thêm trùng bị hỏi, chọn Không thì không thêm", len(win.queue) == 2, str(len(win.queue)))
 
 et = win.export_tab
-et.queue.topLevelItem(0).setSelected(True)
+qp = win.queue_page  # hàng đợi: trang riêng
+qp.queue.topLevelItem(0).setSelected(True)
 pump(0.3)
-check("chi tiết mục có nơi lưu + bảng", "Lưu tại" in et.q_detail.text() and "33_1_LOOP B" in et.q_detail.text())
-win.go_to(2)
+check("chi tiết mục có nơi lưu + bảng", "Lưu tại" in qp.q_detail.text() and "33_1_LOOP B" in qp.q_detail.text())
+win.go_to(8)  # trang Hàng đợi
 pump(0.8)
-et.q_detail_box.parentWidget().grab().save(os.path.join(scratch, "q_export.png"))
+qp.q_detail_box.parentWidget().grab().save(os.path.join(scratch, "q_export.png"))
 
 answer("Yes")
-et._edit_selected()
+qp._edit_selected()
 pump(1.5)
 check("Sửa mục này: nạp lại tập 33", [os.path.basename(c.path) for c in win.video_tab.collect().clips][:1]
       == ["33_1_LOOP B.mp4"])
 check("nút Thêm thành Cập nhật", et.queue_add_btn.text().startswith("Cập nhật"), et.queue_add_btn.text())
-check("hàng đợi ghi Đang sửa", et.queue.topLevelItem(0).text(3) == "Đang sửa")
+check("hàng đợi ghi Đang sửa", qp.queue.topLevelItem(0).text(3) == "Đang sửa")
 check("dải Đang sửa hiện", win.edit_banner.isVisible() and "Tập 33" in win.edit_text.text())
 win.go_to(2)
 pump(0.5)
 win.grab().save(os.path.join(scratch, "q_editing.png"))
-et.q_detail_box.parentWidget().grab().save(os.path.join(scratch, "q_editing_queue.png"))
+qp.q_detail_box.parentWidget().grab().save(os.path.join(scratch, "q_editing_queue.png"))
 p = win.collect_project()
 p.video.clips = p.video.clips[:2]
 win.load_project(p, editing=win.queue[0])
@@ -201,10 +202,10 @@ check("Cập nhật: vẫn 2 mục, mục 1 còn 2 dòng", len(win.queue) == 2 a
 check("Cập nhật: giữ tên Tập 33", os.path.basename(win.queue[0].output) == "Tập 33.mp4", win.queue[0].output)
 check("hết chế độ sửa", et.queue_add_btn.text() == "Thêm vào hàng đợi" and win._editing_item is None)
 check("dải Đang sửa ẩn sau khi cập nhật", not win.edit_banner.isVisible())
-et.queue.clearSelection()
-et.queue.topLevelItem(1).setSelected(True)
+qp.queue.clearSelection()
+qp.queue.topLevelItem(1).setSelected(True)
 answer("Yes")
-et._edit_selected()
+qp._edit_selected()
 pump(1)
 before = (win.queue[1].summary, win.queue[1].output)
 win._cancel_edit()
@@ -215,7 +216,7 @@ check("Huỷ sửa: mục giữ nguyên, dải ẩn, nút về Thêm", (win.queu
 # ---- Trộn bản mới giữ nguyên clip: 8 clip trộn ngẫu nhiên, clip thứ 3 ghim ----
 from loopstation.core import planner, timeline  # noqa: E402
 win.queue.clear()
-win.export_tab.set_queue(win.queue)
+win.queue_page.set_queue(win.queue)
 mix = Project(name="Trộn", output_kind="video_only")
 mix.video.clips = [ClipItem(os.path.join(media, f"{e}_{n}_LOOP {r}.mp4")) for e in (33, 34) for n in (1, 2) for r in "AB"]
 mix.video.order, mix.video.seed = "shuffle", 11
@@ -259,24 +260,24 @@ for i in win.queue:
     orders.append([c for c, _n in planner.round_order(tl.video)] if tl.ok and tl.video else [])
 check("clip ghim đứng thứ 3 ở mọi bản", all(len(o) == 8 and o[2] == 2 for o in orders), str(orders))
 check("các bản khác thứ tự", len({tuple(o) for o in orders}) == 5)
-et.queue.clearSelection()
-et.queue.topLevelItem(4).setSelected(True)
+qp.queue.clearSelection()
+qp.queue.topLevelItem(4).setSelected(True)
 pump(0.3)
-check("chi tiết mục có số mầm + clip ghim", "số mầm" in et.q_detail.text() and "1 clip ghim" in et.q_detail.text(),
-      et.q_detail.text()[-300:])
-check("nút Đổi tên bật", et.q_rename_btn.isEnabled())
+check("chi tiết mục có số mầm + clip ghim", "số mầm" in qp.q_detail.text() and "1 clip ghim" in qp.q_detail.text(),
+      qp.q_detail.text()[-300:])
+check("nút Đổi tên bật", qp.actions["rename"].isEnabled())
 answers(("Đổi tên", "q_rename.png", "Bản đặc biệt"))
-et._rename_selected()
+qp._rename_selected()
 pump(0.8)
 check("đổi tên mục", Path(win.queue[4].output).stem == "Bản đặc biệt"
       and win.queue[4].project.export.filename == "Bản đặc biệt", win.queue[4].output)
 answers(("Đổi tên", "", "Bản trộn 1"), ("OK",))
-et._rename_selected()
+qp._rename_selected()
 pump(0.8)
 check("đổi trùng tên mục khác bị chặn", Path(win.queue[4].output).stem == "Bản đặc biệt", win.queue[4].output)
-win.go_to(2)
+win.go_to(8)  # trang Hàng đợi
 pump(0.5)
-et.q_detail_box.parentWidget().grab().save(os.path.join(scratch, "q_remix_queue.png"))
+qp.q_detail_box.parentWidget().grab().save(os.path.join(scratch, "q_remix_queue.png"))
 
 # ---- clip mở đầu: đánh dấu 3 clip (A = dòng 5, B = dòng 7, C = dòng 2) → mỗi bản mở đầu một clip ----
 vt.list.clearSelection()
@@ -314,7 +315,7 @@ check("Trộn bản mới lần nữa: sang clip mở đầu B", c0.path == lead
 
 # ---- lỗi anh báo: bảng để Theo thứ tự trong bảng → Thêm 5 bản ra 5 bảng y hệt. Giờ app đề nghị trộn ngẫu nhiên ----
 win.queue.clear()
-win.export_tab.set_queue(win.queue)
+win.queue_page.set_queue(win.queue)
 plain = Project(name="Thẳng", output_kind="video_only")
 plain.video.clips = [ClipItem(os.path.join(media, f"{e}_{n}_LOOP {r}.mp4")) for e in (33, 34) for n in (1, 2) for r in "AB"][:5]
 plain.video.order = "list"
@@ -332,10 +333,10 @@ check("4 bản trộn: mỗi bản một thứ tự phát", len(set(orders)) == 
 check("bảng đang mở chuyển sang Ngẫu nhiên", win.video_tab.order.currentData() == "shuffle")
 details = []
 for r in range(1, 5):
-    et.queue.clearSelection()
-    et.queue.topLevelItem(r).setSelected(True)
+    qp.queue.clearSelection()
+    qp.queue.topLevelItem(r).setSelected(True)
     pump(0.2)
-    details.append(et.q_detail.text())
+    details.append(qp.q_detail.text())
 check("chi tiết mục hiện Thứ tự phát khác nhau", all("Thứ tự phát" in d for d in details)
       and len({d.split("Thứ tự phát")[1][:300] for d in details}) == 4, details[0][-400:])
 check("tóm tắt mục ghi số mầm", all("số mầm" in i.summary for i in win.queue[1:]), win.queue[1].summary)

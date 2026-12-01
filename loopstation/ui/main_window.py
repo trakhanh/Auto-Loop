@@ -47,6 +47,7 @@ SESSION_FLAG = "phien-dang-mo.txt"  # còn file này lúc mở app = lần trư�
 HOME_PAGE = 5  # trang "Bắt đầu" trong self.stack
 DOWNLOAD_PAGE = 6  # trang "Tải video"
 CUT_PAGE = 7  # trang "Cắt & đổi tỉ lệ" (Chia đoạn + Đổi tỉ lệ + Xuất ảnh)
+QUEUE_PAGE = 8  # trang "Hàng đợi" (các video chờ xuất lần lượt)
 TOOL_PAGES = {DOWNLOAD_PAGE: "<b>Tải video</b> &nbsp;·&nbsp; YouTube, TikTok, Bilibili, X, Facebook, Instagram…",
               CUT_PAGE: "<b>Cắt &amp; đổi tỉ lệ</b> &nbsp;·&nbsp; chia đoạn, đổi tỉ lệ hàng loạt, xuất ảnh"}  # không dùng dự án
 QUEUE_FILE = "queue.json"
@@ -249,6 +250,10 @@ class MainWindow(QMainWindow):
         cut_new = str(self.settings.value("new/cut_seen", "")) != "1"
         for key in ("cut", "reframe", "frames"):
             self.home.cards[key].new_tag.setVisible(cut_new)
+        from .queue_page import QueuePage
+        self.queue_page = QueuePage()  # trang riêng, không có trình phát bên cạnh (như Cài đặt)
+        self.stack.addWidget(self.queue_page)  # chỉ số QUEUE_PAGE
+        self.pages = (*self.pages, self.queue_page)
         self.guide = StepGuide()
         self.guide.goTo.connect(self.go_to)
         self.export_tab.emptyActionRequested.connect(self.go_to)
@@ -261,12 +266,16 @@ class MainWindow(QMainWindow):
             lambda: self.add_to_queue("audio" if self.mode == "music_only" else "video"))
         self.music_tab.switchModeRequested.connect(self.set_mode)
         self.video_tab.switchModeRequested.connect(self.set_mode)
-        self.export_tab.queueRunRequested.connect(self.run_queue)
-        self.export_tab.batchRequested.connect(self.batch_from_folders)
-        self.export_tab.queueEdited.connect(self._save_queue)
-        self.export_tab.queueEditRequested.connect(self._edit_queue_item)
-        self.export_tab.queueRenameRequested.connect(self._rename_queue_item)
-        self.export_tab.queuePauseRequested.connect(self._toggle_pause)
+        self.export_tab.queueViewRequested.connect(lambda: self.go_to(QUEUE_PAGE))
+        qp = self.queue_page
+        qp.runRequested.connect(self.run_queue)
+        qp.batchRequested.connect(self.batch_from_folders)
+        qp.edited.connect(self._save_queue)
+        qp.editRequested.connect(self._edit_queue_item)
+        qp.renameRequested.connect(self._rename_queue_item)
+        qp.pauseRequested.connect(self._toggle_pause)
+        qp.addHereRequested.connect(lambda: self.go_to(2))
+        qp.countChanged.connect(self._queue_count)
         self._pause_after = False
         QTimer.singleShot(1000, self._refresh_eta)
         self.settings_page.cacheChanged.connect(self._check_disk)
@@ -282,9 +291,9 @@ class MainWindow(QMainWindow):
         self._closing = False
         self._initial_loaded = False
         threading.Thread(target=ffmpeg_tools.clean_temp, daemon=True).start()  # dọn file tạm của các lần trước
-        self.export_tab.set_queue(self.queue)
 
         self.setCentralWidget(self._build_shell())
+        self.queue_page.set_queue(self.queue)  # sau khi có thanh bên: số mục chờ hiện lên nút Hàng đợi
         self.settings_page.welcomeRequested.connect(self.show_welcome)
         self._welcome = None
         self.updates = UpdateChecker(self.settings, self)  # cập nhật trong app (GitHub Releases)
@@ -512,104 +521,85 @@ class MainWindow(QMainWindow):
         sv.addLayout(brand)
         sv.addSpacing(14)
 
-        lbl_steps = QLabel("Trang làm việc")
-        lbl_steps.setObjectName("sectionLabel")
-        self.steps_label = lbl_steps
+        # Thanh bên mỗi chức năng một mục, chia ba nhóm: Làm video dài · Công cụ nhanh · Hệ thống.
+        # Chỉ số trang (id trong self.nav) giữ như cũ: 0–4 Video / Nhạc / Xuất / Cài đặt / Hướng dẫn, 5 Bắt đầu,
+        # 6 Tải video, 7 Cắt, 8 Hàng đợi — thứ tự hiện trên thanh bên không cần trùng thứ tự id.
         self.nav = QButtonGroup(self)
-        home_btn = QPushButton("  Bắt đầu")
-        home_btn.setObjectName("nav")
-        home_btn.setIcon(icons.icon("home", 16))
-        home_btn.setIconSize(QSize(16, 16))
-        home_btn.setCheckable(True)
-        home_btn.setToolTip("Chọn việc muốn làm: video loop, chỉ nhạc, âm thanh nền, hàng loạt…")
-        self._side_buttons.append((home_btn, "home", "Bắt đầu"))
-        self.nav.addButton(home_btn, HOME_PAGE)
-        sv.addWidget(home_btn)
-        self.download_btn = QPushButton("  Tải video")
-        self.download_btn.setObjectName("nav")
-        self.download_btn.setIcon(icons.icon("download", 16))
-        self.download_btn.setIconSize(QSize(16, 16))
-        self.download_btn.setCheckable(True)
-        self.download_btn.setToolTip("Tải video YouTube, TikTok, Bilibili, X, Facebook, Instagram… về máy")
-        self._side_buttons.append((self.download_btn, "download", "Tải video"))
-        self.nav.addButton(self.download_btn, DOWNLOAD_PAGE)
-        sv.addWidget(self.download_btn)
-        self.download_tool_new = None
-        if str(self.settings.value("new/download_seen", "")) != "1":
-            inner = QHBoxLayout(self.download_btn)  # nhãn MỚI nằm trong nút (tới khi mở trang lần đầu)
-            inner.setContentsMargins(0, 0, 8, 0)
-            inner.addStretch(1)
-            self.download_tool_new = _new_tag()
-            inner.addWidget(self.download_tool_new, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.cut_btn = QPushButton("  Cắt && đổi tỉ lệ")
-        self.cut_btn.setObjectName("nav")
-        self.cut_btn.setIcon(icons.icon("scissors", 16))
-        self.cut_btn.setIconSize(QSize(16, 16))
-        self.cut_btn.setCheckable(True)
-        self.cut_btn.setToolTip("Chia video thành nhiều đoạn ngắn để up hàng loạt · đổi tỉ lệ hàng loạt · xuất ảnh "
-                                "từ video")
-        self._side_buttons.append((self.cut_btn, "scissors", "Cắt && đổi tỉ lệ"))
-        self.nav.addButton(self.cut_btn, CUT_PAGE)
-        sv.addWidget(self.cut_btn)
-        self.cut_tool_new = None
-        if str(self.settings.value("new/cut_seen", "")) != "1":
-            inner = QHBoxLayout(self.cut_btn)  # nhãn MỚI nằm trong nút (tới khi mở trang lần đầu)
-            inner.setContentsMargins(0, 0, 8, 0)
-            inner.addStretch(1)
-            self.cut_tool_new = _new_tag()
-            inner.addWidget(self.cut_tool_new, 0, Qt.AlignmentFlag.AlignVCenter)
-        sv.addSpacing(6)
-        sv.addWidget(lbl_steps)
 
-        nav_items = (
-            ("film", "Video"),
-            ("music", "Nhạc && Nền"),
-            ("export", "Xuất file"),
-            ("settings", "Cài đặt"),
-            ("help", "Hướng dẫn (F1)"),
-        )
-        for i, (ic_name, text) in enumerate(nav_items):
-            if i == 3:
-                sv.addSpacing(10)
-                lbl_util = QLabel("Hệ thống")
-                lbl_util.setObjectName("sectionLabel")
-                self.util_label = lbl_util
-                sv.addWidget(lbl_util)
+        def section(text: str) -> QLabel:
+            lb = QLabel(text)
+            lb.setObjectName("sectionLabel")
+            sv.addWidget(lb)
+            return lb
+
+        def nav_btn(ic_name: str, text: str, page: int, tip: str = "") -> QPushButton:
             b = QPushButton(f"  {text}")
             b.setObjectName("nav")
             b.setIcon(icons.icon(ic_name, 16))
             b.setIconSize(QSize(16, 16))
             b.setCheckable(True)
-            b.setToolTip(text.replace("&&", "&"))
+            b.setToolTip(tip or text.replace("&&", "&"))
             self._side_buttons.append((b, ic_name, text))
-            self.nav.addButton(b, i)
+            self.nav.addButton(b, page)
             sv.addWidget(b)
-        self.nav.idClicked.connect(self.go_to)
-        self.nav.button(0).setChecked(True)
-        self.nav_pill = motion.NavPill(side)  # nền mục đang chọn, trượt theo khi đổi trang
-        sv.addStretch(1)
+            return b
 
-        lab = QLabel("Công cụ")
-        lab.setObjectName("sectionLabel")
-        self.project_label = lab
-        sv.addWidget(lab)
-        # Mới / Mở / Lưu đã có trên thanh trên cùng — thanh bên chỉ giữ công cụ riêng
-        for ic_name, text, fn in (("folder", "Xuất hàng loạt…", self.batch_from_folders),
-                                  ("waves", "Lọc tạp âm…", self.open_denoise)):
+        def new_tag_in(b: QPushButton) -> QLabel:
+            inner = QHBoxLayout(b)  # nhãn MỚI nằm trong nút (tới khi mở trang / công cụ lần đầu)
+            inner.setContentsMargins(0, 0, 8, 0)
+            inner.addStretch(1)
+            tag = _new_tag()
+            inner.addWidget(tag, 0, Qt.AlignmentFlag.AlignVCenter)
+            return tag
+
+        nav_btn("home", "Bắt đầu", HOME_PAGE, "Chọn việc muốn làm: video loop, chỉ nhạc, âm thanh nền, hàng loạt…")
+
+        sv.addSpacing(6)
+        self.steps_label = section("Làm video dài")
+        nav_btn("film", "Video", 0)
+        nav_btn("music", "Nhạc && Nền", 1)
+        nav_btn("export", "Xuất file", 2)
+        self.queue_btn = nav_btn("queue", "Hàng đợi", QUEUE_PAGE,
+                                 "Hàng đợi: các video chờ xuất lần lượt — sửa, đổi tên, chạy lại, chạy cả loạt")
+
+        sv.addSpacing(10)
+        self.tools_label = section("Công cụ nhanh")
+        self.project_label = self.tools_label  # tên cũ (nhóm "Công cụ")
+        self.download_btn = nav_btn("download", "Tải video", DOWNLOAD_PAGE,
+                                    "Tải video YouTube, TikTok, Bilibili, X, Facebook, Instagram… về máy")
+        self.download_tool_new = None
+        if str(self.settings.value("new/download_seen", "")) != "1":
+            self.download_tool_new = new_tag_in(self.download_btn)
+        self.cut_btn = nav_btn("scissors", "Cắt && đổi tỉ lệ", CUT_PAGE,
+                               "Chia video thành nhiều đoạn ngắn để up hàng loạt · đổi tỉ lệ hàng loạt · xuất ảnh "
+                               "từ video")
+        self.cut_tool_new = None
+        if str(self.settings.value("new/cut_seen", "")) != "1":
+            self.cut_tool_new = new_tag_in(self.cut_btn)
+        # hai công cụ mở hộp thoại (không phải trang): nút thường, không giữ trạng thái chọn
+        for ic_name, text, tip, fn in (
+                ("waves", "Lọc tạp âm file…", "Lọc tạp âm cho nhiều file video: mỗi file ra bản _DeNoise cạnh "
+                                               "file gốc", self.open_denoise),
+                ("folder", "Xuất hàng loạt…", "Mỗi thư mục con = một video: tự dựng theo mẫu rồi thêm cả loạt vào "
+                                              "hàng đợi", self.batch_from_folders)):
             b = QPushButton(f"  {text}")
             b.setObjectName("nav")
-            b.setIcon(icons.icon(ic_name, 15))
-            b.setIconSize(QSize(15, 15))
-            b.setToolTip(text)
+            b.setIcon(icons.icon(ic_name, 16))
+            b.setIconSize(QSize(16, 16))
+            b.setToolTip(tip)
             b.clicked.connect(fn)
             self._side_buttons.append((b, ic_name, text))
             sv.addWidget(b)
             if fn == self.open_denoise and str(self.settings.value("new/denoise_tool_seen", "")) != "1":
-                inner = QHBoxLayout(b)  # nhãn MỚI nằm trong nút (tới khi mở công cụ lần đầu)
-                inner.setContentsMargins(0, 0, 8, 0)
-                inner.addStretch(1)
-                self.denoise_tool_new = _new_tag()
-                inner.addWidget(self.denoise_tool_new, 0, Qt.AlignmentFlag.AlignVCenter)
+                self.denoise_tool_new = new_tag_in(b)
+
+        sv.addStretch(1)
+        self.util_label = section("Hệ thống")
+        nav_btn("settings", "Cài đặt", 3)
+        nav_btn("help", "Hướng dẫn (F1)", 4)
+        self.nav.idClicked.connect(self.go_to)
+        self.nav.button(0).setChecked(True)
+        self.nav_pill = motion.NavPill(side)  # nền mục đang chọn, trượt theo khi đổi trang
 
         self._update_text = ""
         self.update_btn = QPushButton()  # chỉ hiện khi có bản mới
@@ -1076,7 +1066,7 @@ class MainWindow(QMainWindow):
         self.app_author.setVisible(not compact)
         self.steps_label.setVisible(not compact)
         self.util_label.setVisible(not compact)
-        self.project_label.setVisible(not compact)
+        self.tools_label.setVisible(not compact)
         self.hw_card.setVisible(not compact)
         self.update_btn.setText("" if compact else self._update_text)
         for b, _ic, text in self._side_buttons:
@@ -1086,12 +1076,13 @@ class MainWindow(QMainWindow):
             tag.setVisible(not compact and str(self.settings.value("new/denoise_tool_seen", "")) != "1")
         if getattr(self, "download_tool_new", None) is not None:
             self.download_tool_new.setVisible(not compact and str(self.settings.value("new/download_seen", "")) != "1")
+        if getattr(self, "cut_tool_new", None) is not None:
+            self.cut_tool_new.setVisible(not compact and str(self.settings.value("new/cut_seen", "")) != "1")
 
     def _update_nav_badges(self, proj: Project) -> None:
         n_clips = sum(1 for c in proj.video.clips if c.enabled and (c.count > 0 if c.plays_mode == "fixed" else c.max > 0))
         n_tracks = sum(1 for t in proj.music.tracks if t.enabled and t.plays > 0)
         n_amb = sum(1 for a in proj.music.ambient if a.enabled and a.volume > 0)
-        n_q = sum(1 for i in self.queue if i.status == "pending")
 
         video_skipped = self.mode == "music_only"
         # Chỉ video / chỉ tiếng gốc: playlist không dùng, nhưng trang 2 vẫn mở để thêm / chỉnh / xoá TIẾNG NỀN
@@ -1111,16 +1102,25 @@ class MainWindow(QMainWindow):
         else:
             m_parts = ([f"{n_tracks} bài"] if n_tracks else []) + ([f"{n_amb} nền"] if n_amb else [])
             m_txt = f"Nhạc ({', '.join(m_parts)})" if m_parts else "Nhạc && Nền"
-        e_txt = f"Xuất file ({n_q} chờ)" if n_q else "Xuất file"
+        for page, new_text in ((0, v_txt), (1, m_txt)):
+            self._set_nav_text(page, new_text)
 
-        for page, new_text in ((0, v_txt), (1, m_txt), (2, e_txt)):
-            btn = self.nav.button(page)
-            idx = next(i for i, (b, _ic, _t) in enumerate(self._side_buttons) if b is btn)
-            b, ic_name, _ = self._side_buttons[idx]
-            self._side_buttons[idx] = (b, ic_name, new_text)
-            b.setToolTip(new_text.replace("&&", "&"))
-            if not self._compact:
-                b.setText(f"  {new_text}")
+    def _set_nav_text(self, page: int, new_text: str, tip: str = "") -> None:
+        """Đổi chữ một nút thanh bên (giữ đúng khi thanh bên thu gọn / mở lại)."""
+        btn = self.nav.button(page)
+        idx = next(i for i, (b, _ic, _t) in enumerate(self._side_buttons) if b is btn)
+        b, ic_name, _ = self._side_buttons[idx]
+        self._side_buttons[idx] = (b, ic_name, new_text)
+        b.setToolTip(tip or new_text.replace("&&", "&"))
+        if not self._compact:
+            b.setText(f"  {new_text}")
+
+    def _queue_count(self, pending: int) -> None:
+        """Số mục chờ: thanh bên "Hàng đợi (N)" + dòng "Hàng đợi: N chờ — Xem" ở chân trang Xuất."""
+        self._set_nav_text(QUEUE_PAGE, f"Hàng đợi ({pending})" if pending else "Hàng đợi",
+                           "Hàng đợi: các video chờ xuất lần lượt — sửa, đổi tên, chạy lại, chạy cả loạt"
+                           + (f"\n{pending} video đang chờ" if pending else ""))
+        self.export_tab.set_queue_count(pending)
 
     def go_to(self, index: int) -> None:
         btn = self.nav.button(index)
@@ -2099,7 +2099,7 @@ class MainWindow(QMainWindow):
             if not items:
                 return
             self.queue.extend(items)
-            self.export_tab.set_queue(self.queue)
+            self.queue_page.set_queue(self.queue)
             self._save_queue()
             self.notify(f"Đang xuất {len(items)} bản nhạc (mỗi bản một thứ tự) qua hàng đợi…", "info", 4000)
             self.run_queue(only=items)  # chỉ chạy các bản này, mục cũ đang chờ trong hàng đợi để nguyên
@@ -2150,11 +2150,11 @@ class MainWindow(QMainWindow):
             if not items:
                 return
             self.queue.extend(items)
-            self.export_tab.set_queue(self.queue)
+            self.queue_page.set_queue(self.queue)
             self._save_queue()
             pending = sum(1 for i in self.queue if i.status == "pending")
             self.notify(f"Đã thêm {len(items)} bản nhạc vào hàng đợi — {pending} mục đang chờ.", "info", 4000)
-            self.go_to(2)
+            self.go_to(QUEUE_PAGE)
             return
         tl = timeline.build(proj) if kind == "video" else timeline.build_audio(proj)
         if not tl.ok:
@@ -2196,12 +2196,12 @@ class MainWindow(QMainWindow):
             editing.status, editing.message = "pending", ""
             self._set_editing(None)
             self._save_queue()
-            self.go_to(2)
+            self.go_to(QUEUE_PAGE)
             self.notify(f"Đã cập nhật mục “{Path(out).stem}” trong hàng đợi.", "ok", 4000)
             return
         self.queue.append(rq.QueueItem(project=copy.deepcopy(proj), output=out, kind=kind, summary=summary,
                                        seconds=tl.total if tl.ok else 0.0))
-        self.export_tab.set_queue(self.queue)
+        self.queue_page.set_queue(self.queue)
         self._save_queue()
         if moved_on:
             self.notify("Mục đang sửa đã bắt đầu xuất trước khi bấm Cập nhật — bản sửa được thêm thành mục mới "
@@ -2404,9 +2404,9 @@ class MainWindow(QMainWindow):
         if not added:
             return
         self.queue.extend(added)
-        self.export_tab.set_queue(self.queue)
+        self.queue_page.set_queue(self.queue)
         self._save_queue()
-        self.go_to(2)
+        self.go_to(QUEUE_PAGE)
         pending = sum(1 for i in self.queue if i.status == "pending")
         names = [Path(i.output).stem for i in added]
         shown = names[0] if len(names) == 1 else f"{names[0]} → {names[-1]}"
@@ -2437,7 +2437,7 @@ class MainWindow(QMainWindow):
         item.project.export.filename = Path(new).stem
         if item is self._editing_item:
             self._set_editing(item)
-        self.export_tab.set_queue(self.queue)
+        self.queue_page.set_queue(self.queue)
         self._save_queue()
         self.notify(f"Đã đổi tên: “{old.stem}” → “{Path(new).stem}”.", "ok", 3500)
 
@@ -2464,8 +2464,10 @@ class MainWindow(QMainWindow):
         elif choice in ("next", "blank"):
             self.next_video()
         elif choice == "run":
-            self.go_to(2)
+            self.go_to(QUEUE_PAGE)
             self.run_queue()
+        elif choice == "view":
+            self.go_to(QUEUE_PAGE)
         else:
             self.go_to(2)
 
@@ -2481,6 +2483,7 @@ class MainWindow(QMainWindow):
     def _set_editing(self, item: rq.QueueItem | None) -> None:
         self._editing_item = item
         self.export_tab.set_editing(item)
+        self.queue_page.set_editing(item)
         banner = getattr(self, "edit_banner", None)
         if banner is not None:
             if item is not None:
@@ -2571,7 +2574,7 @@ class MainWindow(QMainWindow):
         run = dlg.run
         w.dispose(dlg)
         if run:
-            self.go_to(2)
+            self.go_to(QUEUE_PAGE)
             if shutdown:
                 self.settings_page.shutdown.setChecked(True)
             self.run_queue(only=pending if only else None)
@@ -2750,9 +2753,9 @@ class MainWindow(QMainWindow):
         if not added:
             return
         self.queue.extend(added)
-        self.export_tab.set_queue(self.queue)
+        self.queue_page.set_queue(self.queue)
         self._save_queue()
-        self.go_to(2)
+        self.go_to(QUEUE_PAGE)
         self.notify(f"Đã thêm {len(added)} mục từ thư mục vào hàng đợi.", "ok", 4000)
         if run_now:
             self.run_queue()
@@ -2766,7 +2769,7 @@ class MainWindow(QMainWindow):
             return
         self._queue_only = {id(i) for i in only} if only else None
         self._pause_after = False
-        self.export_tab.set_paused(False)
+        self.queue_page.set_paused(False)
         self._mark_queue_running(True)
         self._queue_running = True
         self._queue_results = []
@@ -2783,7 +2786,8 @@ class MainWindow(QMainWindow):
             self._queue_item = None
             self._queue_only = None
             self.export_tab.set_running(False)
-            self.export_tab.set_paused(False)
+            self.queue_page.set_running(False)
+            self.queue_page.set_paused(False)
             self.accent_line.set_running(False)
             left = sum(1 for i in self.queue if i.status == "pending")
             self.export_tab.on_progress(0, f"Đã tạm dừng hàng đợi — còn {left} video. Bấm Chạy hàng đợi để chạy tiếp.")
@@ -2798,6 +2802,7 @@ class MainWindow(QMainWindow):
             self._queue_item = None
             self._queue_only = None
             self.export_tab.set_running(False)
+            self.queue_page.set_running(False)
             self.accent_line.set_running(False)
             ok = self._queue_results.count("done")
             bad = len(self._queue_results) - ok
@@ -2805,7 +2810,7 @@ class MainWindow(QMainWindow):
             last = next((i.output for i in reversed(self.queue) if i.status == "done"), None)
             if ok and last:  # chỉ báo / mở thư mục khi lượt chạy này có mục thành công
                 self._after_success(last)
-            self.export_tab.set_paused(False)
+            self.queue_page.set_paused(False)
             self._refresh_eta()
             self._windows_notice("Hàng đợi xong", f"{ok} video xong" + (f", {bad} lỗi" if bad else "") + ".")
             if self.settings_page.shutdown.isChecked():
@@ -2816,7 +2821,7 @@ class MainWindow(QMainWindow):
             return
         item.status, item.message = "running", ""
         self._queue_item = item
-        self.export_tab.set_queue(self.queue)
+        self.queue_page.set_queue(self.queue)
         self._save_queue()
         self.export_tab.append_log(f"===== Hàng đợi: {item.project.name} → {item.output} =====")
         self._start_job(RenderJob(item.project, self.export_tab.available, item.output,
@@ -2893,21 +2898,21 @@ class MainWindow(QMainWindow):
         ratio = self._speed_ratio()
         pend = [i for i in self.queue if i.status == "pending"]
         run = self._queue_item if self._queue_running and self._queue_item in self.queue else None
-        self.export_tab.set_eta_ratio(ratio)
+        self.queue_page.set_eta_ratio(ratio)
         if not pend and run is None:
-            self.export_tab.set_queue_eta("")
+            self.queue_page.set_queue_eta("")
             return
         n = len(pend) + (1 if run else 0)
         left = sum(i.seconds for i in pend) + (run.seconds * (1 - frac) if run else 0.0)
         if ratio <= 0 or left <= 0:
-            self.export_tab.set_queue_eta(f"Còn {n} video · giờ xong sẽ hiện sau lần xuất đầu tiên (app đo tốc độ máy)")
+            self.queue_page.set_queue_eta(f"Còn {n} video · giờ xong sẽ hiện sau lần xuất đầu tiên (app đo tốc độ máy)")
             return
         sec = left * ratio
         done_at = datetime.now() + timedelta(seconds=sec)
         day = "" if done_at.date() == datetime.now().date() else " ngày mai" \
             if (done_at.date() - datetime.now().date()).days == 1 else f" {done_at:%d/%m}"
-        self.export_tab.set_queue_eta(f"Còn <b>{n} video</b> · {rq.eta_text(sec)} · xong khoảng <b>{done_at:%H:%M}"
-                                      f"{day}</b>" + ("" if self._queue_running else " (nếu bấm Chạy ngay)"))
+        self.queue_page.set_queue_eta(f"Còn <b>{n} video</b> · {rq.eta_text(sec)} · xong khoảng <b>{done_at:%H:%M}"
+                                     f"{day}</b>" + ("" if self._queue_running else " (nếu bấm Chạy ngay)"))
 
     def _record_speed(self) -> None:
         """Xuất video xong: cập nhật tỉ lệ thời gian làm / độ dài video (trung bình trượt, bỏ lần quá lệch)."""
@@ -2921,7 +2926,7 @@ class MainWindow(QMainWindow):
 
     def _toggle_pause(self) -> None:
         self._pause_after = not self._pause_after
-        self.export_tab.set_paused(self._pause_after)
+        self.queue_page.set_paused(self._pause_after)
         if self._pause_after:
             self.notify("Hàng đợi sẽ dừng sau khi xong video đang chạy.", "info", 4000)
         if self._queue_running:  # đã bấm tạm dừng mà app bị tắt ngang: lần sau không tự chạy tiếp
@@ -2945,7 +2950,7 @@ class MainWindow(QMainWindow):
     def _help_action(self, act: str) -> None:
         """Nút “Mở …” trong trang Hướng dẫn → đi tới đúng chỗ."""
         pages = {"home": HOME_PAGE, "video": 0, "music": 1, "export": 2, "settings": 3, "download": DOWNLOAD_PAGE,
-                 "cut": CUT_PAGE}
+                 "cut": CUT_PAGE, "queue": QUEUE_PAGE}
         if act in pages:
             if act == "video" and self.mode == "music_only":
                 self.set_mode("video_music")
@@ -3194,7 +3199,7 @@ class MainWindow(QMainWindow):
         self.settings.setValue("table/last", preset_name)
         self.settings.setValue("dir/output", template.export.output_dir)
         self.queue.extend(added)
-        self.export_tab.set_queue(self.queue)
+        self.queue_page.set_queue(self.queue)
         self._save_queue()
         cleared = self.collect_project()  # bảng trống chờ mùa sau, giữ mọi cài đặt
         cleared.video.clips, cleared.export.filename = [], ""
@@ -3207,10 +3212,12 @@ class MainWindow(QMainWindow):
         box_choice = box.choice
         w.dispose(box)
         if box_choice == "run":
-            self.go_to(2)
+            self.go_to(QUEUE_PAGE)
             self.run_queue()
         elif box_choice == "next":
             self.go_to(0)
+        elif box_choice == "view":
+            self.go_to(QUEUE_PAGE)
         else:
             self.go_to(2)
 
@@ -3308,9 +3315,10 @@ class MainWindow(QMainWindow):
             self._size_runner = None
             self._size_gen += 1
             self._size_redo = True
-        self.go_to(2)
+        self.go_to(QUEUE_PAGE if kind == "queue" else 2)  # hàng đợi: xem từng mục chạy
         self.export_tab.set_running(True, clear_log=clear_log)
-        self.export_tab.q_pause_btn.setVisible(kind == "queue")  # tạm dừng chỉ có nghĩa khi chạy hàng đợi
+        self.queue_page.set_running(True)
+        self.queue_page.pause_btn.setVisible(kind == "queue")  # tạm dừng chỉ có nghĩa khi chạy hàng đợi
         self.accent_line.set_running(True)
 
         def work():
@@ -3336,7 +3344,7 @@ class MainWindow(QMainWindow):
     def _on_progress(self, frac: float, status: str) -> None:
         self.export_tab.on_progress(frac, status)
         if self._queue_item in self.queue:
-            self.export_tab.set_queue_status(self.queue.index(self._queue_item), f"Đang chạy {int(frac * 100)}%")
+            self.queue_page.set_queue_status(self.queue.index(self._queue_item), f"Đang chạy {int(frac * 100)}%")
             if int(frac * 100) != getattr(self, "_eta_pct", -1):  # cập nhật giờ xong mỗi 1%
                 self._eta_pct = int(frac * 100)
                 self._refresh_eta(frac)
@@ -3365,6 +3373,7 @@ class MainWindow(QMainWindow):
             self._schedule()
         continuing = kind == "queue" and error != "cancel"
         self.export_tab.set_running(continuing, clear_log=False)
+        self.queue_page.set_running(continuing)
         self.accent_line.set_running(continuing)
         self.export_tab.done(output or None)
         self._update_title()
@@ -3375,7 +3384,7 @@ class MainWindow(QMainWindow):
                 item.status = "done" if output else ("cancelled" if error == "cancel" else "error")
                 item.message = output or error
                 self._queue_results.append(item.status)
-            self.export_tab.set_queue(self.queue)
+            self.queue_page.set_queue(self.queue)
             self._save_queue()
             if error == "cancel":
                 self._mark_queue_running(False)
@@ -3403,7 +3412,7 @@ class MainWindow(QMainWindow):
             if pending and kind in ("video", "audio"):  # thêm vào hàng đợi trong lúc xuất: hỏi chạy luôn
                 if QMessageBox.question(self, "Xuất xong", f"{what} đã lưu tại:\n{output}\n\nHàng đợi còn "
                                         f"{pending} mục đang chờ. Chạy hàng đợi luôn?") == QMessageBox.StandardButton.Yes:
-                    self.go_to(2)
+                    self.go_to(QUEUE_PAGE)
                     self.run_queue()
             else:
                 QMessageBox.information(self, "Xuất xong", f"{what} đã lưu tại:\n{output}")
@@ -3455,7 +3464,7 @@ class MainWindow(QMainWindow):
         if self._size_runner:
             self._size_runner.cancel()
         self.video_tab.thumbs.shutdown()
-        self.export_tab._q_thumbs.shutdown()
+        self.queue_page.shutdown()
         self._prober.shutdown()
         ffmpeg_tools.clean_previews()  # bản xem thử nối là file tạm (file còn mở trong trình xem: lần mở app sau xoá)
         self._save_session()

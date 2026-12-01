@@ -56,7 +56,8 @@ def test_sidebar_button_under_download(win):
     sv = win.side.layout()
     order = [sv.itemAt(i).widget() for i in range(sv.count()) if sv.itemAt(i).widget() is not None]
     assert order.index(win.download_btn) + 1 == order.index(win.cut_btn)
-    assert order.index(win.cut_btn) < order.index(win.steps_label)
+    assert order.index(win.tools_label) < order.index(win.download_btn)  # nhóm Công cụ nhanh
+    assert order.index(win.cut_btn) < order.index(win.util_label)
     pump(2.5)  # đợi mở dự án ban đầu xong
     assert win.cut_tool_new is not None and not win.cut_tool_new.isHidden()
     win.cut_btn.click()

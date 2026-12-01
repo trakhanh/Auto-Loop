@@ -1,0 +1,263 @@
+"""Thanh bên nhóm lại + trang Hàng đợi riêng (spec 2026-12-01 mục 2).
+
+Mỗi chức năng một chỗ: hàng đợi không còn nằm cuối trang Xuất; Sửa / Đổi tên / Chạy lại / Mở thư mục thành nút hiện
+sẵn. Chạy offscreen, dữ liệu + cài đặt vào thư mục tạm."""
+import os
+import shutil
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+
+@pytest.fixture(scope="module")
+def win():
+    mp = pytest.MonkeyPatch()
+    scratch = tempfile.mkdtemp(prefix="ktls_queue_page_")
+    mp.setenv("QT_QPA_PLATFORM", "offscreen")
+    mp.setenv("KTLS_DATA_DIR", os.path.join(scratch, "data"))
+    mp.setenv("KTLS_SETTINGS_ORG", "KTLoopStation-Test")
+    mp.setenv("KTLS_NO_UPDATE", "1")
+    from PySide6.QtCore import QSettings
+    from PySide6.QtWidgets import QApplication, QMessageBox
+    app = QApplication.instance() or QApplication([])
+    from loopstation.ui import theme
+    theme.apply(app, 10)
+    mp.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: None))
+    mp.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: None))
+    import loopstation.ui.main_window as mw
+    ini = os.path.join(scratch, "s.ini")
+    mp.setattr(mw, "QSettings", lambda o, n: QSettings(ini, QSettings.Format.IniFormat))
+    QSettings(ini, QSettings.Format.IniFormat).setValue("ui/welcome_done", "1")
+    w = mw.MainWindow()
+    w.resize(1440, 900)
+    w.show()
+    w._test_scratch = scratch
+    pump(1.0)
+    yield w
+    w._closing = True
+    w.close()
+    mp.undo()
+    shutil.rmtree(scratch, ignore_errors=True)
+
+
+def pump(sec: float = 0.2) -> None:
+    from PySide6.QtWidgets import QApplication
+    t = time.time()
+    while time.time() - t < sec:
+        QApplication.processEvents()
+        time.sleep(0.01)
+
+
+def side_widgets(win):
+    sv = win.side.layout()
+    return [sv.itemAt(i).widget() for i in range(sv.count()) if sv.itemAt(i).widget() is not None]
+
+
+def clean(text: str) -> str:
+    return text.strip().replace("&&", "&")
+
+
+def fake_items(win, n: int = 2, status: str = "pending"):
+    from loopstation.core import render_queue as rq
+    from loopstation.core.project import ClipItem, Project
+    out = Path(win._test_scratch) / "out"
+    items = []
+    for k in range(n):
+        p = Project(name=f"Thử {k + 1}")
+        p.video.clips = [ClipItem(str(out / f"clip{k}.mp4"), count=2)]
+        p.export.resolution = "4:5@1080"
+        items.append(rq.QueueItem(project=p, output=str(out / f"Video {k + 1}.mp4"), kind="video",
+                                  status=status, summary=f"Tập {k + 1} · thử"))
+    return items
+
+
+def set_items(win, items):
+    win.queue[:] = items
+    win.queue_page.set_queue(win.queue)
+    pump(0.1)
+
+
+def select(win, row: int) -> None:
+    q = win.queue_page.queue
+    q.clearSelection()
+    q.topLevelItem(row).setSelected(True)
+    pump(0.05)
+
+
+# ---------- thanh bên ----------
+def test_sidebar_groups(win):
+    from PySide6.QtWidgets import QLabel, QPushButton
+    order = side_widgets(win)
+    labels = [x.text() for x in order if isinstance(x, QLabel) and x.objectName() == "sectionLabel"]
+    assert labels == ["Làm video dài", "Công cụ nhanh", "Hệ thống"]
+    texts = [clean(x.text()) for x in order if isinstance(x, QPushButton) and x.objectName() == "nav"]
+    assert texts == ["Bắt đầu", "Video", "Nhạc & Nền", "Xuất file", "Hàng đợi", "Tải video", "Cắt & đổi tỉ lệ",
+                     "Lọc tạp âm file…", "Xuất hàng loạt…", "Cài đặt", "Hướng dẫn (F1)"]
+    # nhãn nhóm đứng đúng chỗ: Làm video dài trước Video, Công cụ nhanh trước Tải video, Hệ thống trước Cài đặt
+    assert order.index(win.steps_label) < order.index(win.nav.button(0))
+    assert order.index(win.tools_label) < order.index(win.download_btn)
+    assert order.index(win.util_label) < order.index(win.nav.button(3))
+    import loopstation.ui.main_window as mw
+    assert mw.QUEUE_PAGE == 8 and win.nav.button(mw.QUEUE_PAGE) is win.queue_btn
+    assert win.nav.button(mw.DOWNLOAD_PAGE) is win.download_btn and win.nav.button(mw.CUT_PAGE) is win.cut_btn
+
+
+def test_compact_sidebar_hides_group_labels(win):
+    win._set_compact(True)
+    try:
+        assert not win.steps_label.isVisibleTo(win) and not win.tools_label.isVisibleTo(win)
+        assert not win.util_label.isVisibleTo(win)
+        assert win.queue_btn.text() == "" and not win.queue_btn.icon().isNull()
+    finally:
+        win._set_compact(False)
+    assert win.tools_label.isVisibleTo(win) and clean(win.queue_btn.text()).startswith("Hàng đợi")
+
+
+# ---------- trang Hàng đợi ----------
+def test_queue_page_is_full_width(win):
+    import loopstation.ui.main_window as mw
+    win.go_to(mw.QUEUE_PAGE)
+    pump(0.2)
+    assert win.stack.currentIndex() == mw.QUEUE_PAGE
+    assert win.queue_btn.isChecked()
+    assert not win.viewer.isVisible() and not win.guide.isVisible()
+    win.go_to(2)
+    pump(0.2)
+
+
+def test_empty_queue_invites(win):
+    import loopstation.ui.main_window as mw
+    set_items(win, [])
+    qp = win.queue_page
+    assert qp.empty_card.isVisibleTo(qp) and not qp.queue.isVisibleTo(qp)
+    assert "Thêm dự án đang làm ở trang Xuất" in qp.empty_text.text()
+    win.go_to(mw.QUEUE_PAGE)
+    qp.empty_export_btn.click()
+    pump(0.1)
+    assert win.stack.currentIndex() == 2
+    assert qp.empty_batch_btn.text() == "Xuất hàng loạt…"
+
+
+def test_queue_page_buttons(win):
+    qp = win.queue_page
+    assert set(qp.actions) == {"edit", "rename", "requeue", "open", "up", "down", "remove", "batch"}
+    labels = {k: b.property("full_text") for k, b in qp.actions.items()}
+    assert labels == {"edit": "Sửa mục", "rename": "Đổi tên", "requeue": "Chạy lại", "open": "Mở thư mục",
+                      "up": "Lên", "down": "Xuống", "remove": "Xoá", "batch": "Xuất hàng loạt…"}
+    set_items(win, fake_items(win, 2))
+    assert qp.queue.isVisibleTo(qp) and not qp.empty_card.isVisibleTo(qp)
+    qp.queue.clearSelection()
+    pump(0.05)
+    for k in ("edit", "rename", "requeue", "open", "up", "down", "remove"):
+        assert not qp.actions[k].isEnabled(), k
+        assert qp.actions[k].toolTip(), k  # nút tắt vẫn nói lý do
+    assert qp.actions["batch"].isEnabled()
+    select(win, 0)
+    for k in ("edit", "rename", "open", "remove", "down"):
+        assert qp.actions[k].isEnabled(), k
+    assert not qp.actions["up"].isEnabled()  # đã ở trên cùng
+    assert not qp.actions["requeue"].isEnabled()
+    assert "xong" in qp.actions["requeue"].toolTip()
+    win.queue[0].status = "done"
+    qp.set_queue(win.queue)
+    pump(0.05)
+    assert qp.actions["requeue"].isEnabled()
+    assert not qp.actions["rename"].isEnabled() and "chờ" in qp.actions["rename"].toolTip()
+
+
+def test_requeue_button(win):
+    qp = win.queue_page
+    items = fake_items(win, 2)
+    items[1].status, items[1].message = "error", "hỏng"
+    set_items(win, items)
+    got = []
+    qp.edited.connect(lambda: got.append(1))
+    select(win, 1)
+    qp.actions["requeue"].click()
+    pump(0.05)
+    assert win.queue[1].status == "pending" and win.queue[1].message == ""
+    assert got
+
+
+def test_toolbar_actions_emit(win):
+    """Nút trên hàng công cụ phát đúng tín hiệu; nhấp đúp vẫn sửa mục (trang đứng riêng, không mở mục thật)."""
+    from loopstation.ui.queue_page import QueuePage
+    qp = QueuePage()
+    items = fake_items(win, 2)
+    qp.set_queue(items)
+    edits, renames, edited = [], [], []
+    qp.editRequested.connect(edits.append)
+    qp.renameRequested.connect(renames.append)
+    qp.edited.connect(lambda: edited.append(1))
+    qp.queue.topLevelItem(1).setSelected(True)
+    qp.actions["edit"].click()
+    qp.actions["rename"].click()
+    assert edits == [1] and renames == [1]
+    qp.queue.itemDoubleClicked.emit(qp.queue.topLevelItem(1), 1)
+    assert edits == [1, 1]
+    first = items[0]
+    qp.actions["up"].click()
+    assert items[1] is first and edited
+    assert qp.queue.topLevelItem(0).isSelected()  # mục vừa đưa lên vẫn đang chọn
+    qp.actions["remove"].click()
+    assert len(items) == 1 and items[0] is first
+    qp.deleteLater()
+
+
+def test_detail_shows_frame_label(win):
+    qp = win.queue_page
+    set_items(win, fake_items(win, 1))
+    select(win, 0)
+    text = qp.q_detail.text()
+    assert "1080×1350 (4:5)" in text and "4:5@1080" not in text
+
+
+def test_sidebar_count(win):
+    set_items(win, fake_items(win, 2))
+    assert clean(win.queue_btn.text()) == "Hàng đợi (2)"
+    assert clean(win.nav.button(2).text()) == "Xuất file"
+    set_items(win, [])
+    assert clean(win.queue_btn.text()) == "Hàng đợi"
+
+
+# ---------- trang Xuất ----------
+def test_export_has_no_queue_tree(win):
+    import loopstation.ui.main_window as mw
+    et = win.export_tab
+    assert not hasattr(et, "queue")
+    for name in ("queueRunRequested", "queueEdited", "batchRequested", "queuePauseRequested",
+                 "queueEditRequested", "queueRenameRequested"):
+        assert not hasattr(et, name), name
+    set_items(win, fake_items(win, 1))
+    win.go_to(2)
+    pump(0.1)
+    assert "1 chờ" in et.queue_link.text() and "Xem" in et.queue_link.text()
+    et.queue_link.click()
+    pump(0.1)
+    assert win.stack.currentIndex() == mw.QUEUE_PAGE
+    set_items(win, [])
+    assert not et.queue_link.isVisibleTo(et)
+
+
+def test_queue_added_dialog_has_view_button(win):
+    from PySide6.QtWidgets import QPushButton
+    from loopstation.ui.queue_dialogs import QueueAddedDialog
+    dlg = QueueAddedDialog(str(Path(win._test_scratch) / "x.mp4"), "Tập 1 · 1 giờ", 1, True, win, remix=True)
+    btns = {b.text(): b for b in dlg.findChildren(QPushButton)}
+    assert "Ở lại trang Xuất" in btns and "Xem hàng đợi" in btns
+    btns["Xem hàng đợi"].click()
+    assert dlg.choice == "view"
+    dlg.deleteLater()
+
+
+def test_recolor_icons_with_queue_page(win):
+    """`actions` là bảng nút nhưng vẫn gọi được như QWidget.actions() — đổi giao diện (vẽ lại icon) không lỗi."""
+    from loopstation.ui import icons
+    assert isinstance(win.queue_page.actions(), list)
+    icons.recolor_all()

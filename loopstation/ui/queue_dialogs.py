@@ -6,7 +6,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
-from . import theme
+from . import icons, theme
 from . import widgets as w
 from .help_hub import badge
 
@@ -93,7 +93,8 @@ class NameDialog(QDialog):
 
 class QueueAddedDialog(QDialog):
     """Sau khi bấm Thêm vào hàng đợi. `choice`: "remix" (trộn bản mới, giữ nguyên clip), "many" (thêm `count` bản
-    trộn khác nhau), "blank" / "next" (video mới, bảng trống), "run" (chạy hàng đợi), "stay".
+    trộn khác nhau), "blank" / "next" (video mới, bảng trống), "run" (chạy hàng đợi), "view" (sang trang Hàng đợi),
+    "stay".
     `remix=False` (thả cả mùa): chỉ có Làm tập tiếp theo ("next") / Chạy / Ở lại như trước."""
 
     def __init__(self, out: str, summary: str, pending: int, can_run: bool, parent=None,
@@ -193,8 +194,14 @@ class QueueAddedDialog(QDialog):
         stay = QPushButton("Ở lại trang Xuất")
         stay.setObjectName("ghost")
         stay.clicked.connect(lambda: self._done("stay"))
+        view = QPushButton("Xem hàng đợi")
+        view.setObjectName("ghost")
+        view.setIcon(icons.icon("queue", 14))
+        view.setToolTip("Sang trang Hàng đợi: xem, sửa, đổi tên, đổi thứ tự các video đang chờ")
+        view.clicked.connect(lambda: self._done("view"))
         row = QHBoxLayout()
         row.addStretch(1)
+        row.addWidget(view)
         row.addWidget(stay)
         lay.addLayout(row)
         first.setFocus()

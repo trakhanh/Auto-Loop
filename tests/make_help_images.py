@@ -169,9 +169,8 @@ et = win.export_tab
 g_out = et.out_dir.parentWidget()
 while g_out is not None and not isinstance(g_out, QGroupBox):
     g_out = g_out.parentWidget()
-g_queue = et.queue.parentWidget()
-shoot(win, [(et.g_video, 1), (et.size_label, 2), (g_out, 3), (et.start_btn, 4), (et.queue_add_btn, 5),
-            (g_queue, 6)], "export")
+# hàng đợi đã thành trang riêng (QUEUE_PAGE = 8): ảnh trang Xuất không còn khối hàng đợi (số 6)
+shoot(win, [(et.g_video, 1), (et.size_label, 2), (g_out, 3), (et.start_btn, 4), (et.queue_add_btn, 5)], "export")
 
 # 8) Xuất hàng loạt
 from loopstation.ui.batch_dialog import BatchDialog  # noqa: E402
