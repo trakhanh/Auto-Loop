@@ -509,6 +509,7 @@ QToolButton#aspectTile {{ background: {t['field']}; border: 1px solid {t['line']
                    padding: 6px 6px 4px 6px; color: {t['text_2']}; font-size: {f['small']}; font-weight: 600; }}
 QToolButton#aspectTile:hover {{ border-color: {rgba(t['accent'], 0.75)}; background: {t['raised']}; color: {t['text']}; }}
 QToolButton#aspectTile:pressed {{ background: {rgba(t['accent'], 0.22)}; }}
+QToolButton#aspectTile:checked {{ background: {rgba(t['accent'], 0.22)}; border: 2px solid {t['accent']}; color: {t['text']}; }}
 
 /* nhóm chọn một trong nhiều (kiểu cũ: ba nút dính nhau) */
 QPushButton#segL, QPushButton#segM, QPushButton#segR {{ background: {t['field']}; border: 1px solid {t['line']};

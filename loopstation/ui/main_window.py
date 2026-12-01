@@ -837,6 +837,8 @@ class MainWindow(QMainWindow):
         if state is None or not self.work.restoreState(state):
             self.work.setSizes([660, 340])
         self.work.splitterMoved.connect(self._work_split_moved)
+        self.viewer.wideToggled.connect(self._toggle_wide_viewer)
+        self._wide_saved: list[int] | None = None
 
         main = QWidget()
         mv = QVBoxLayout(main)
@@ -950,7 +952,37 @@ class MainWindow(QMainWindow):
                 self._preview_timer.start()
             QTimer.singleShot(0, self._adapt_pages)
 
+    def _toggle_wide_viewer(self, wide: bool) -> None:
+        """Nút "Khung lớn" của trình xem trước: cột xem trước rộng ~60% (trang cài đặt hẹp lại, vẫn dùng được); bấm lần
+        nữa trả về bề rộng cũ. Trượt mượt."""
+        from PySide6.QtCore import QVariantAnimation
+        sizes = self.work.sizes()
+        total = sum(sizes)
+        if wide:
+            self._wide_saved = sizes
+            left = max(self.stack.minimumSizeHint().width(), int(total * 0.4))
+            target = [left, max(0, total - left)]
+        else:
+            target = self._wide_saved or [int(total * 0.66), total - int(total * 0.66)]
+            self._wide_saved = None
+        if getattr(self, "_wide_anim", None) is not None:
+            self._wide_anim.stop()
+        a = QVariantAnimation(self)
+        a.setDuration(240)
+        a.setStartValue(float(sizes[0]))
+        a.setEndValue(float(target[0]))
+        a.setEasingCurve(motion.EASE)
+        a.valueChanged.connect(lambda v: self.work.setSizes([int(v), max(0, total - int(v))]))
+        a.finished.connect(lambda: (self.settings.setValue("ui/work_split", self.work.saveState()), self._adapt_pages()))
+        self._wide_anim = a
+        a.start()
+
     def _work_split_moved(self, *_) -> None:
+        if self.viewer.wide_btn.isChecked():  # kéo tay vạch chia: thôi chế độ Khung lớn (giữ bề rộng vừa kéo)
+            self._wide_saved = None
+            self.viewer.wide_btn.blockSignals(True)
+            self.viewer.wide_btn.setChecked(False)
+            self.viewer.wide_btn.blockSignals(False)
         # kéo vạch chia: chỉ sắp xếp lại trang khi ngừng kéo (~0,12 giây) — kéo mượt, không giật
         if not hasattr(self, "_split_idle"):
             self._split_idle = QTimer(self)

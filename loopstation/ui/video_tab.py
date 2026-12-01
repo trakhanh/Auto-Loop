@@ -723,6 +723,16 @@ class VideoTab(QWidget):
         f_img.setVerticalSpacing(8)
         f_img.addRow("Clip khác tỉ lệ", self.fit)
         f_img.addRow("Khi cắt, giữ", self.crop_keep)
+        from .aspect_hint import AspectTiles
+        self.fit_note = QLabel()  # chỉ hiện khi có clip khác tỉ lệ khung xuất
+        self.fit_note.setObjectName("muted")
+        self.fit_note.setWordWrap(True)
+        self.fit_tiles = AspectTiles(58)
+        self.fit_tiles.picked.connect(self._apply_fit_choice)
+        f_img.addRow(self.fit_note)
+        f_img.addRow(self.fit_tiles)
+        f_img.setRowVisible(self.fit_note, False)
+        f_img.setRowVisible(self.fit_tiles, False)
         self._f_img = f_img
         f_img.addRow("Mỗi ảnh tĩnh hiện", self.image_dur)
         f_img.addRow("Mờ dần cuối video", self.fade_out)
@@ -851,6 +861,7 @@ class VideoTab(QWidget):
         for wdg in (self.order, self.length_mode, self.fill, self.fit, self.crop_keep, self.source, self.denoise):
             wdg.currentIndexChanged.connect(self._emit)
         self.fit.currentIndexChanged.connect(self._sync_crop_row)
+        self.crop_keep.currentIndexChanged.connect(self._sync_crop_row)
         self._sync_crop_row()
         for wdg in (self.seed,):
             wdg.valueChanged.connect(self._emit)
@@ -1295,10 +1306,22 @@ class VideoTab(QWidget):
     def _sync_crop_row(self, *_) -> None:
         if hasattr(self, "_f_img"):
             self._f_img.setRowVisible(self.crop_keep, self.fit.currentData() == "crop")
+            self.fit_tiles.set_current(self.collect_fit())
 
     def set_aspect_hint(self, out_w: int, out_h: int, clips: list[tuple[str, int, int, float]]) -> None:
-        """Khung xuất và các clip đang dùng (cửa sổ chính gọi sau mỗi lần tính lại dòng thời gian)."""
-        self.aspect_bar.update_hint(out_w, out_h, clips, self.collect_fit())
+        """Khung xuất và các clip đang dùng (cửa sổ chính gọi sau mỗi lần tính lại dòng thời gian): dải gợi ý phía
+        trên bảng (chỉ khi đang Viền đen) + ô ảnh xem trước luôn có ở thẻ Khung & Tiếng (đổi bao nhiêu lần cũng được)."""
+        from .aspect_hint import differs, shape
+        fit = self.collect_fit()
+        self.aspect_bar.update_hint(out_w, out_h, clips, fit)
+        odd = [c for c in clips if differs(c[1], c[2], out_w, out_h)]
+        show = bool(odd)
+        self._f_img.setRowVisible(self.fit_note, show)
+        self._f_img.setRowVisible(self.fit_tiles, show)
+        if show:
+            self.fit_note.setText(f"Khung xuất {out_w}×{out_h} ({shape(out_w, out_h)}), {len(odd)} clip "
+                                  f"{shape(odd[0][1], odd[0][2])} — xem trước, bấm để chọn:")
+            self.fit_tiles.show_for(out_w, out_h, odd[0], fit)
 
     def collect_fit(self) -> str:
         fit = self.fit.currentData() or "letterbox"

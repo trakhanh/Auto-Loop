@@ -93,7 +93,35 @@ def test_video_tab_hint_and_pick(clip, tmp_path):
     assert tab._f_img.isRowVisible(tab.crop_keep)
     tab.set_aspect_hint(1080, 1080, [(str(clip), 320, 180, 2.0)])
     assert not bar.isVisible()  # đã chọn Cắt: không gợi ý nữa
+    # ảnh xem trước vẫn còn ở thẻ Khung & Tiếng, đổi lại bao nhiêu lần cũng được
+    assert tab._f_img.isRowVisible(tab.fit_tiles) and tab.fit_tiles._current == "crop_l"
+    tab.fit_tiles._tiles["blur"].click()
+    assert tab.collect().fit == "blur" and tab.fit_tiles._current == "blur"
+    assert not tab._f_img.isRowVisible(tab.crop_keep)
+    tab.fit_tiles._tiles["crop_r"].click()
+    assert tab.collect().fit == "crop_r" and tab.fit_tiles._tiles["crop_r"].isChecked()
     tab.load(VideoSettings(clips=[ClipItem(str(clip), count=3)], fit="crop_r"))
     assert tab.collect().fit == "crop_r" and tab.crop_keep.currentData() == "crop_r"
     tab.load(VideoSettings(clips=[ClipItem(str(clip), count=3)]))
     assert tab.collect().fit == "letterbox" and not tab._f_img.isRowVisible(tab.crop_keep)
+
+
+def test_preview_panel_shrinks_and_wide_toggle(tmp_path):
+    """Hàng trên của khung xem trước (thông tin + chất lượng) không còn ép khung rộng hơn chỗ được chia → hình không
+    bị cắt mép; nút Khung lớn báo cho cửa sổ chính."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from loopstation.ui.preview_player import PreviewPanel
+    pp = PreviewPanel(None)
+    _KEEP.append(pp)
+    pp.info.setText("1080×1080 · 24 fps · thông tin rất dài " * 3)
+    pp.resize(600, 700)
+    pp.show()
+    app.processEvents()
+    assert pp.layout().itemAt(0).minimumSize().width() < 520
+    got = []
+    pp.wideToggled.connect(got.append)
+    pp.wide_btn.click()
+    pp.wide_btn.click()
+    assert got == [True, False]

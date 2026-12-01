@@ -1231,6 +1231,7 @@ class PreviewPanel(QFrame):
     """Trình phát xem trước kiểu CapCut / Premiere, nhúng ngay trong cửa sổ chính (luôn hiện), dùng chung với
     dòng thời gian bên dưới."""
     positionChanged = Signal(float)
+    wideToggled = Signal(bool)  # nút "Khung lớn": cửa sổ chính nới rộng / trả lại cột xem trước
 
     def __init__(self, settings=None, parent=None, title: str = "Trình phát"):
         super().__init__(parent)
@@ -1251,8 +1252,10 @@ class PreviewPanel(QFrame):
 
         self.title = QLabel(title)
         self.title.setObjectName("playerTitle")
-        self.info = QLabel("")
+        from .widgets import ElidedLabel
+        self.info = ElidedLabel("")  # cột hẹp: chữ tự rút gọn, không đẩy khung xem trước tràn ra ngoài (bị cắt mép)
         self.info.setObjectName("playerInfo")
+        self.info.setMinimumWidth(24)
         self.quality = QComboBox()
         self.quality.setObjectName("playerCombo")
         for k, txt in QUALITIES:
@@ -1263,12 +1266,20 @@ class PreviewPanel(QFrame):
         self.quality.setCurrentIndex(max(0, self.quality.findData(saved)))
         self.player.quality = self.quality.currentData()
         self.quality.currentIndexChanged.connect(self._quality_changed)
+        self.quality.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.quality.setMinimumContentsLength(6)
+        self.wide_btn = QPushButton("Khung lớn")
+        self.wide_btn.setObjectName("pill")
+        self.wide_btn.setCheckable(True)
+        self.wide_btn.setToolTip("Nới rộng khung xem trước (cột cài đặt hẹp lại). Bấm lần nữa để trả về như cũ. "
+                                 "Muốn to hết màn hình: nút toàn màn hình hoặc nhấp đúp vào hình.")
+        self.wide_btn.toggled.connect(self.wideToggled.emit)
         top = QHBoxLayout()
         top.setContentsMargins(14, 10, 10, 6)
         top.setSpacing(8)
         top.addWidget(self.title)
-        top.addWidget(self.info)
-        top.addStretch(1)
+        top.addWidget(self.info, 1)
+        top.addWidget(self.wide_btn)
         top.addWidget(self.quality)
 
         self.slider = SeekBar()
