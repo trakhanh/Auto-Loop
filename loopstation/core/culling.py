@@ -6,6 +6,7 @@ Không xoá hẳn file nào: "loại" là chuyển vào thư mục rác con.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import time
 from dataclasses import dataclass, field
@@ -59,7 +60,7 @@ def move_to_trash(folder: Path, files: list[Path], retries: int = 10,
         last: OSError | None = None
         for attempt in range(max(1, retries)):
             try:
-                shutil.move(str(f), str(dest))
+                os.rename(f, dest)  # cùng ổ, nguyên tử, không chép; Windows không ghi đè
                 last = None
                 break
             except PermissionError as e:
@@ -70,8 +71,11 @@ def move_to_trash(folder: Path, files: list[Path], retries: int = 10,
                 last = e
                 break
         if last is not None:
-            restore(done)
-            raise OSError(f"Không chuyển được {f.name} vào thùng rác: {last}") from last
+            _, rerrs = restore(done)
+            msg = f"Không chuyển được {f.name} vào thùng rác: {last}"
+            if rerrs:
+                msg += " | Không trả lại được: " + "; ".join(rerrs)
+            raise OSError(msg) from last
         done.append((f, dest))
     return done
 
@@ -242,6 +246,8 @@ def write_report(folder, text: str) -> Path:
 def export_kept(files: list[Path], dest: Path) -> tuple[int, list[str]]:
     """Chép (copy2) file giữ lại sang thư mục khác; trùng tên thì thêm _1, _2."""
     dest = Path(dest)
+    if dest.exists() and not dest.is_dir():
+        raise ValueError("Thư mục đích là một file, không phải thư mục")
     for f in files:
         if Path(f).parent.resolve() == dest.resolve():
             raise ValueError("Thư mục đích trùng thư mục nguồn")

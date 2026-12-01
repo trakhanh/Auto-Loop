@@ -1,6 +1,6 @@
 """Kiểm lõi Lọc hình (không Qt): thùng rác, hoàn tác, tiến độ, báo cáo, ghi chú."""
 import json
-import shutil
+import os
 from datetime import datetime
 from pathlib import Path
 
@@ -40,7 +40,7 @@ def test_trash_name_clash(tmp_path):
 
 
 def test_locked_file_retries_then_fails(tmp_path, monkeypatch):
-    real = shutil.move
+    real = os.rename
     n = {"c": 0}
 
     def flaky(src, dst):
@@ -49,24 +49,39 @@ def test_locked_file_retries_then_fails(tmp_path, monkeypatch):
             raise PermissionError("locked")
         return real(src, dst)
 
-    monkeypatch.setattr(shutil, "move", flaky)
+    monkeypatch.setattr(os, "rename", flaky)
     f = _mk(tmp_path, "1_a.mp4")
     pairs = cu.move_to_trash(tmp_path, [f], retries=10, delay=0)
     assert len(pairs) == 1 and n["c"] == 4
 
     # luôn khoá: file thứ nhất đã chuyển thì được trả lại
     g, h = _mk(tmp_path, "2_g.mp4"), _mk(tmp_path, "3_h.mp4")
+    cu.restore(pairs)
 
     def lock_h(src, dst):
         if Path(src).name == "3_h.mp4":
             raise PermissionError("locked")
         return real(src, dst)
 
-    monkeypatch.setattr(shutil, "move", lock_h)
+    monkeypatch.setattr(os, "rename", lock_h)
     with pytest.raises(OSError) as ei:
         cu.move_to_trash(tmp_path, [g, h], retries=3, delay=0)
     assert "3_h.mp4" in str(ei.value)
     assert g.exists() and h.exists()
+    assert cu.trash_stats(tmp_path) == (0, 0)
+
+
+def test_locked_leaves_no_copy_in_trash(tmp_path, monkeypatch):
+    def always(src, dst):
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(os, "rename", always)
+    f = _mk(tmp_path, "1_a.mp4")
+    with pytest.raises(OSError) as ei:
+        cu.move_to_trash(tmp_path, [f], retries=3, delay=0)
+    assert "1_a.mp4" in str(ei.value)
+    assert f.exists()
+    assert list(cu.trash_dir(tmp_path).glob("*")) == []
 
 
 def test_restore_never_overwrites(tmp_path):
@@ -157,6 +172,9 @@ def test_export_kept_copies(tmp_path):
     assert n == 1 and (dst / "1_a_1.mp4").exists()
     with pytest.raises(ValueError):
         cu.export_kept([a], src)
+    afile = _mk(tmp_path, "afile")
+    with pytest.raises(ValueError):
+        cu.export_kept([a], afile)
 
 
 def test_notes_compat_and_rename(tmp_path):
