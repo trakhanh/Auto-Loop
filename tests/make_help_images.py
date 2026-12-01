@@ -1,6 +1,7 @@
 """Chụp ảnh minh hoạ có đánh số ①②③ cho trang Hướng dẫn trong app (không hiện cửa sổ, dữ liệu riêng).
 
 python tests/make_help_images.py      → loopstation/ui/assets/help/*.png
+python tests/make_help_images.py reframe queue   → chỉ ghi lại các ảnh có tên đó (ảnh khác giữ nguyên)
 Toạ độ số lấy từ vị trí thật của từng nút → giao diện đổi thì chạy lại là ảnh khớp.
 """
 import os
@@ -37,6 +38,7 @@ _st.setValue("ui/welcome_done", "1")  # màn hình chào chụp riêng bên dư�
 _st.setValue("cut/reframe_folder", r"D:\Video\KT Loop Station\Đổi tỉ lệ")  # ảnh không lộ thư mục của máy chụp
 _st.sync()
 mw.QSettings = lambda org, name: QSettings(ini, QSettings.Format.IniFormat)
+ONLY = set(sys.argv[1:])  # rỗng = ghi mọi ảnh
 BADGE = QColor("#f59e0b")
 MAX_W = 1200
 
@@ -54,20 +56,26 @@ def rect_in(widget, top) -> QRect:
 
 
 def shoot(top, marks, name: str, crop: QRect | None = None) -> None:
-    """marks: [(widget hoặc QRect, số)] — khung viền cam + vòng số ở góc trên trái."""
+    """marks: [(widget hoặc QRect, số)] hoặc [(…, số, "tr")] — khung viền cam + vòng số ở góc trên trái; "tr" = góc
+    trên phải (khi góc trên trái có chữ nhãn như "Tỉ lệ", "Lưu vào", "Còn 3 video" — vòng số không che chữ)."""
+    if ONLY and name not in ONLY:
+        return
     img = top.grab().toImage().convertToFormat(QImage.Format.Format_RGB32)
     p = QPainter(img)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     f = QFont("Segoe UI", 11)
     f.setBold(True)
     p.setFont(f)
-    for target, num in marks:
+    for target, num, *where in marks:
         r = target if isinstance(target, QRect) else rect_in(target, top)
         p.setPen(QPen(BADGE, 2.5))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawRoundedRect(QRectF(r).adjusted(1, 1, -1, -1), 8, 8)
         # vòng số nằm ngoài góc trên trái (không che chữ), nhưng không lọt ra ngoài ảnh
-        c = QRectF(max(2, r.left() - 22), max(2, r.top() - 20), 28, 28)
+        if where and where[0] == "tr":
+            c = QRectF(min(img.width() - 30, r.right() - 6), max(2, r.top() - 24), 28, 28)
+        else:
+            c = QRectF(max(2, r.left() - 22), max(2, r.top() - 20), 28, 28)
         p.setPen(QPen(QColor("#111827"), 2))
         p.setBrush(BADGE)
         p.drawEllipse(c)
@@ -235,7 +243,7 @@ qp.set_queue_eta("Còn <b>3 video</b> · ~25 phút · xong khoảng 23:40")
 qp.set_queue_status(1, "Đang chạy · 42%")
 qp.queue.topLevelItem(2).setSelected(True)
 wait(2.0)
-shoot(win, [(qp.toolbar, 1), (qp.queue, 2), (qp.q_detail_box, 3), (qp.prog_row, 4), (qp.run_bar, 5)], "queue")
+shoot(win, [(qp.toolbar, 1, "tr"), (qp.queue, 2), (qp.q_detail_box, 3), (qp.prog_row, 4), (qp.run_bar, 5)], "queue")
 qp.set_running(False)
 qp.prog_row.setVisible(False)
 qp.set_queue_eta("")
@@ -261,8 +269,8 @@ wait(2.5)
 list_r = rect_in(cp.add_btn, win).united(rect_in(cp.tree, win))
 folder_r = rect_in(cp.reframe_folder_label, win).united(rect_in(cp.reframe_open_after_chk, win))
 fit_w = cp.reframe_tiles if cp.reframe_tiles.isVisible() else cp.reframe_fit_box
-shoot(win, [(cp.tabs, 1), (list_r, 2), (cp.reframe_aspect_box, 3), (cp.reframe_size_box, 4), (fit_w, 5),
-            (folder_r, 6), (cp.start_btn, 7)], "reframe")
+shoot(win, [(cp.tabs, 1), (list_r, 2), (cp.reframe_aspect_box, 3, "tr"), (cp.reframe_size_box, 4, "tr"), (fit_w, 5, "tr"),
+            (folder_r, 6, "tr"), (cp.start_btn, 7)], "reframe")
 
 # 8) Xuất hàng loạt
 from loopstation.ui.batch_dialog import BatchDialog  # noqa: E402

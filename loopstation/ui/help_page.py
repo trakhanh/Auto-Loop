@@ -610,8 +610,8 @@ topic("xuat", "Xuất file", "export", "Trang Xuất & dung lượng", hero(
     ("Dự đoán dung lượng", "tự cập nhật khi đổi cấu hình — app mã hoá thử vài giây để tính, sai số thường dưới 10%."),
     ("Nơi lưu &amp; file kèm", "thư mục lưu, tên file (để trống = tên dự án + ngày giờ), mỗi video một thư mục riêng, file mốc thời gian, tracklist, bản sao dự án."),
     ("Bắt đầu xuất", "xuất ngay dự án đang mở. Đang xuất có nút <b>Huỷ xuất</b>; xong thì <b>Hiện file vừa xuất</b>. File cùng tên đã có thì app hỏi ghi đè."),
-    ("Thêm vào hàng đợi", "xếp dự án này vào hàng đợi để xuất nhiều video liền nhau. Ngay dưới có dòng nhỏ "
-                          "<b>Hàng đợi: 3 chờ — Xem</b>: bấm để sang trang <a href='topic:hangdoi'>Hàng đợi</a>.")]) + """
+    ("Thêm vào hàng đợi", "xếp dự án này vào hàng đợi để xuất nhiều video liền nhau. Ngay cạnh nút, cùng hàng, có "
+                          "dòng nhỏ <b>Hàng đợi: 3 chờ — Xem</b>: bấm để sang trang <a href='topic:hangdoi'>Hàng đợi</a>.")]) + """
 <h2>Cỡ khung &amp; khung hình/giây: nên để bằng clip gốc</h2>""" + box(
     "tip", "Đổi cỡ khung / fps là <b>làm lại từng khung hình</b>, không chỉ đổi thông tin file. Ở trang Video › thẻ "
            "<b>Khung hình</b>, ngay dưới ô <b>Cỡ</b> app ghi so với clip gốc (clip phát nhiều nhất); lệch thì bấm "
@@ -767,8 +767,10 @@ topic("taivideo", "Công cụ", "download", "Tải video", hero(
     ("Lưu kèm", "ảnh bìa (.jpg), tiêu đề + mô tả (.txt) cạnh video; tự mở thư mục khi xong."),
     ("Danh sách", "ô <b>Lọc</b> theo tên / kênh, lọc theo nền tảng, trạng thái (Chờ · Đang tải · Đã tải · Lỗi); "
                   "<b>Chọn tất cả</b> và <b>Chọn nhanh ▾</b> (chưa tải, lỗi, đã tải, đảo lựa chọn) áp cho các video "
-                  "đang hiện; <b>Xoá đã chọn</b> bỏ khỏi danh sách (file đã tải vẫn giữ). <b>Chỉ tải đoạn…</b>: bôi đen "
-                  "một video rồi bấm, gõ từ phút nào tới phút nào (chưa bôi đen thì nút mờ)."),
+                  "đang hiện; <b>Xoá đã chọn</b> bỏ khỏi danh sách (file đã tải vẫn giữ)."),
+    ("Thanh dưới cùng", "<b>Chỉ tải đoạn…</b>: bôi đen một video trong danh sách rồi bấm, gõ từ phút nào tới phút nào "
+                        "(chưa bôi đen thì nút mờ; chuột phải video cũng có). Cạnh đó là <b>Mở thư mục</b> và nút "
+                        "<b>Tải video</b>."),
     ("Douyin", "app tự mở trang bằng <b>trình duyệt riêng trong app</b> (chạy ngầm, không cần đăng nhập) để lấy video. "
                "Nếu Douyin hỏi xác minh, một cửa sổ hiện ra: kéo thanh theo hướng dẫn, xong app tải tiếp. "
                "Link trang cá nhân (/user/…) chưa hỗ trợ — dán link từng video."),
@@ -815,9 +817,10 @@ topic("doitile", "Công cụ", "crop", "Đổi tỉ lệ hàng loạt (500 video
     ("D:\\Clip\\con\\a.mp4", "thêm thư mục <b>D:\\Clip</b> có tick Cả thư mục con → ra <code>Lưu vào\\Clip\\con\\a 1x1.mp4</code> "
                          "(giữ cây thư mục, không lẫn hai file trùng tên)"),
     ("Thêm file lẻ", "ra thẳng thư mục Lưu vào")], ("Ví dụ", "Ra thế nào")) + box(
-    "tip", "Video <b>đã đúng</b> tỉ lệ và cỡ khung (ví dụ đã là 1080×1080 khi chọn 1:1 · 1080) thì app <b>chép nguyên</b>: "
-           "tức thì, giữ nguyên chất lượng. Đúng tỉ lệ mà khác cỡ thì thu / phóng về cỡ đã chọn. Vào 500 video là ra đủ "
-           "500 file.") + box(
+    "tip", "Video <b>đã đúng cỡ và là H.264</b> (ví dụ đã là 1080×1080 H.264 khi chọn 1:1 · 1080) thì app <b>chép "
+           "nguyên</b>: tức thì, giữ nguyên chất lượng. Đúng cỡ mà là HEVC / VP9 / AV1… thì vẫn mã hoá lại sang H.264 để cả "
+           "loạt cùng một kiểu, mở được trong Premiere. Đúng tỉ lệ mà khác cỡ thì thu / phóng về cỡ đã chọn. Vào 500 video là "
+           "ra đủ 500 file.") + box(
     "ex", "<b>500 video ngang → 500 bản vuông cho Facebook</b>: kéo cả thư mục 500 video vào thẻ <b>Đổi tỉ lệ</b> → chọn "
           "<b>1:1</b> → cỡ <b>1080</b> → bấm ô <b>Nền mờ</b> → bấm <b>Đổi tỉ lệ 500 video</b>. Để máy chạy, xong mở thư mục "
           "Lưu vào là có 500 file <i>… 1x1.mp4</i>."))
