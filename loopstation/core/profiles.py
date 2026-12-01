@@ -7,7 +7,7 @@ import os
 from dataclasses import asdict, fields
 from pathlib import Path
 
-from . import ambient_lib
+from . import ambient_lib, encoders
 from .project import AmbientLayer, ExportSettings, MusicTrack, Project
 
 AUDIO_EXTS = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma"}
@@ -107,7 +107,7 @@ def describe(profile: dict) -> str:
     if profile.get("table_preset"):
         bits.append(f"mẫu: {profile['table_preset']}")
     if e.get("resolution"):
-        bits.append(str(e["resolution"]))
+        bits.append(encoders.frame_label(e["resolution"]))  # "1080×1350 (4:5)", không phải khoá "4:5@1080"
     if e.get("output_dir"):
         bits.append(f"lưu: {Path(e['output_dir']).name}")
     return " · ".join(bits)

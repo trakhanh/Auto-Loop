@@ -140,7 +140,7 @@ def build(project: Project) -> Timeline:
     if vs.fit == "letterbox" and any(inf.width and inf.height and abs(math.log(inf.width / inf.height / out_r)) > 0.08
                                      for inf in tl.clip_infos.values()):
         tl.warnings.append("Có clip khác tỉ lệ khung xuất (vd clip ngang trong khung vuông / dọc) — sẽ có viền đen; nên "
-                           "chọn 'Nền mờ' hoặc 'Cắt cho đầy khung' (trang Video có ảnh xem trước từng cách).")
+                           "chọn 'Nền mờ' hoặc 'Cắt' ở trang Video › Khung hình (có ảnh xem trước từng cách).")
     if videos and min(tl.width, tl.height) > 1.5 * max(min(i.width, i.height) for i in videos):
         tl.warnings.append(f"Đang phóng to clip lên {tl.width}×{tl.height} — hình không nét hơn, nhưng "
                            "YouTube cấp chất lượng nén tốt hơn cho video 2K/4K.")

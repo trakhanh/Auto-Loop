@@ -79,6 +79,7 @@ def frame_key(ratio: str, size: str) -> str:
 
 
 def parse_frame_key(key: str) -> tuple[str, str]:
+    key = str(key)  # dự án hỏng (số, danh sách…): về mặc định thay vì văng lỗi
     if key in _OLD_KEY_FRAME:
         return _OLD_KEY_FRAME[key]
     ratio, _, size = str(key).partition("@")

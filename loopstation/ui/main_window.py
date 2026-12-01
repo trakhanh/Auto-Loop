@@ -257,6 +257,9 @@ class MainWindow(QMainWindow):
         self.guide = StepGuide()
         self.guide.goTo.connect(self.go_to)
         self.export_tab.emptyActionRequested.connect(self.go_to)
+        self.export_tab.frameEditRequested.connect(self.edit_frame)
+        self.video_tab.frame.changed.connect(lambda: self.export_tab.set_resolution_key(self.video_tab.frame.key()))
+        self.video_tab.frame.fpsMatchRequested.connect(self.export_tab.match_source_fps)
         self.export_tab.startRequested.connect(self.start_render)
         self.export_tab.cancelRequested.connect(self.cancel_render)
         self.video_tab.previewSeamRequested.connect(self.preview_seam)
@@ -1361,8 +1364,15 @@ class MainWindow(QMainWindow):
         video = self.video_tab.collect()
         video.music_volume, video.source_volume = self.music_tab.mixer.values()  # Bảng trộn âm (mọi chế độ)
         video.source_level = self.music_tab.mixer.level_on()
+        export = self.export_tab.collect()
+        export.resolution = self.video_tab.frame.key()  # khung xuất chọn ở trang Video › Khung hình
         return Project(name=self.name_edit.text().strip() or "Dự án", output_kind=self.mode,
-                       video=video, music=music, export=self.export_tab.collect())
+                       video=video, music=music, export=export)
+
+    def edit_frame(self) -> None:
+        """"Đổi" ở dòng Khung xuất (trang Xuất): sang trang Video, thẻ Khung hình."""
+        self.go_to(0)
+        self.video_tab.show_tab("frame")
 
     def set_mode(self, mode: str) -> None:
         """Đổi kiểu sản phẩm: Video có nhạc / Chỉ video / Chỉ nhạc."""
@@ -1392,6 +1402,8 @@ class MainWindow(QMainWindow):
         self.music_tab.mixer.set_values(proj.video.music_volume, proj.video.source_volume)
         self.music_tab.mixer.set_level(proj.video.source_level)
         self.export_tab.load(proj.export)
+        self.video_tab.frame.set_key(proj.export.resolution)
+        self.export_tab.set_resolution_key(self.video_tab.frame.key())
         self.export_tab.load_audio_export(proj.music)
         self.set_mode(proj.output_kind)
         self._update_title()
@@ -1492,6 +1504,7 @@ class MainWindow(QMainWindow):
         if self._initial_loaded and not self._closing:
             self._autosave_timer.start()  # mọi thay đổi đều qua đây → vài giây sau tự lưu
         self._recompute_proj = self.collect_project()
+        self._update_frame_summary(self._recompute_proj)
         try:
             cold = self._cold_media()
             if cold:
@@ -1652,6 +1665,7 @@ class MainWindow(QMainWindow):
             if migrated:
                 proj, tl = migrated
         self._cached_tl = (self._preview_signature(proj) + "|v0", tl)
+        self._update_frame_summary(proj, (tl.width, tl.height))
         self.music_tab.mixer.set_timeline(tl.total if tl.ok else 0.0, [it.start for it in tl.music_items[1:]])
         clip_names = [Path(c.path).stem for c in proj.video.clips]
         self.music_tab.range_bar.set_tracks([(t.path, Path(t.path).stem) for t in proj.music.tracks])
@@ -1742,7 +1756,7 @@ class MainWindow(QMainWindow):
         m = tl.main_info
         # gợi ý fps so với clip gốc: "Giữ đủ khung" lấy fps cao nhất của các clip → so với chính fps đó (không báo "lặp khung")
         src_fps = float(tl.fps) if proj.export.fps == "source" else (float(timeline.snap_fps(m.fps)) if m else 0.0)
-        self.export_tab.set_source((m.width, m.height, src_fps) if m else None, (tl.width, tl.height, float(tl.fps)))
+        self.video_tab.frame.set_source((m.width, m.height, src_fps) if m else None, float(tl.fps), (tl.width, tl.height))
         rows: dict[str, list] = {}  # mỗi file một dòng (file dùng ở nhiều dòng bảng: cộng số lần phát)
         for k, inf in sorted(tl.clip_infos.items()):
             if k < 0 or inf.is_image:  # intro / outro, ảnh tĩnh: không tính
@@ -1762,6 +1776,11 @@ class MainWindow(QMainWindow):
                 shapes.setdefault(os.path.normcase(inf.path), (inf.path, inf.width, inf.height, inf.duration))
         self.video_tab.set_aspect_hint(tl.width, tl.height, list(shapes.values()))
         self._schedule_size(proj, tl)
+
+    def _update_frame_summary(self, proj: Project, size: tuple[int, int] | None = None) -> None:
+        """Dòng "Khung 1080×1080 (1:1) · Nền mờ" ở trang Xuất (Theo clip đầu: cỡ thật khi đã tính dòng thời gian)."""
+        from .frame_panel import frame_summary
+        self.export_tab.set_frame_summary(frame_summary(proj.export.resolution, proj.video.fit, size))
 
     # ---------- dự đoán dung lượng ----------
     def _schedule_size(self, proj: Project, tl) -> None:

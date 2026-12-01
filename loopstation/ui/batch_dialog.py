@@ -22,6 +22,7 @@ from ..core.probe import probe_many
 from .interleave_dialog import USER_PREFIX, InterleaveDialog, all_presets, arrange_from_preset
 from .music_tab import EXPORT_MODE
 from .video_tab import LENGTH, quick_buttons
+from .frame_panel import fit_name
 from .mixer_panel import MixerPanel
 from .preview_worker import StemsJob
 
@@ -423,6 +424,15 @@ class BatchDialog(QDialog):
         form.addRow("Tiếng gốc clip:", self.source)
         form.addRow("Nhạc:", self.music)
         form.addRow("Âm lượng:", vol_box)
+        # khung xuất theo dự án đang mở (chỉ đọc: chỗ chọn duy nhất là trang Video › Khung hình)
+        ex = t.export
+        self.frame_line = w.muted(f"<b>{encoders.frame_label(ex.resolution)}</b> · {fit_name(t.video.fit)} · "
+                                  f"{encoders.QUALITY_LABELS.get(ex.quality, ex.quality)} — theo dự án đang mở "
+                                  "(đổi ở trang Video › Khung hình)")
+        self.frame_line.setWordWrap(True)
+        self.frame_line.setToolTip("Tỉ lệ + cỡ khung, cách lấp khung cho clip khác tỉ lệ và chất lượng hình dùng cho "
+                                   "cả loạt — đóng hộp này, chỉnh ở dự án đang mở rồi mở lại")
+        form.addRow("Khung xuất:", self.frame_line)
 
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels(["", "Clip nền", "Clip", "", "Thời lượng", "Thứ tự clip", "Xem", "Ghi chú"])
@@ -571,7 +581,7 @@ class BatchDialog(QDialog):
         cur = t.video.source_audio if initial or self.source.count() == 0 else self.source.currentData()
         self._refill(self.source, src_items, "mix" if (k == "video_only" and cur == "only") else cur)
 
-        for wd in (self.preset, self.xf_box, self.source):
+        for wd in (self.preset, self.xf_box, self.source, self.frame_line):
             self.form.setRowVisible(wd, not mo)
         # Chỉ video: không có nhạc → ẩn hẳn ô Nhạc (không để mờ gây khó hiểu)
         self.form.setRowVisible(self.music, k == "video_music")

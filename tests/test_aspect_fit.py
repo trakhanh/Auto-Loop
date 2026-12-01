@@ -89,21 +89,25 @@ def test_video_tab_hint_and_pick(clip, tmp_path):
         time.sleep(0.02)
     assert not any(b.icon().isNull() for b in bar._tiles.values())  # đủ 5 ảnh xem trước
     bar._tiles["crop_l"].click()
-    assert tab.collect().fit == "crop_l" and tab.fit.currentData() == "crop"
-    assert tab._f_img.isRowVisible(tab.crop_keep)
+    assert tab.collect().fit == "crop_l" and tab.fit.currentData() == "crop_l"  # 6 cách trong một ô, không còn ô "Khi cắt, giữ"
+    assert not hasattr(tab, "crop_keep") and tab.fit.count() == 6
     tab.set_aspect_hint(1080, 1080, [(str(clip), 320, 180, 2.0)])
     assert not bar.isVisible()  # đã chọn Cắt: không gợi ý nữa
     # ảnh xem trước vẫn còn ở thẻ Khung hình, đổi lại bao nhiêu lần cũng được
     assert tab._f_img.isRowVisible(tab.fit_tiles) and tab.fit_tiles._current == "crop_l"
     tab.fit_tiles._tiles["blur"].click()
     assert tab.collect().fit == "blur" and tab.fit_tiles._current == "blur"
-    assert not tab._f_img.isRowVisible(tab.crop_keep)
     tab.fit_tiles._tiles["crop_r"].click()
     assert tab.collect().fit == "crop_r" and tab.fit_tiles._tiles["crop_r"].isChecked()
     tab.load(VideoSettings(clips=[ClipItem(str(clip), count=3)], fit="crop_r"))
-    assert tab.collect().fit == "crop_r" and tab.crop_keep.currentData() == "crop_r"
+    assert tab.collect().fit == "crop_r" and tab.fit.currentData() == "crop_r"
+    for old in ("crop", "crop_l", "stretch", "blur"):  # dự án cũ mở đúng ô
+        tab.load(VideoSettings(clips=[ClipItem(str(clip), count=3)], fit=old))
+        assert tab.collect().fit == old and tab.fit.currentData() == old
+    tab.load(VideoSettings(clips=[ClipItem(str(clip), count=3)], fit="lạ"))
+    assert tab.collect().fit == "letterbox"
     tab.load(VideoSettings(clips=[ClipItem(str(clip), count=3)]))
-    assert tab.collect().fit == "letterbox" and not tab._f_img.isRowVisible(tab.crop_keep)
+    assert tab.collect().fit == "letterbox"
 
 
 def test_preview_panel_shrinks_and_wide_toggle(tmp_path):

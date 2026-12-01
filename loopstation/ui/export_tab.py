@@ -1,4 +1,4 @@
-"""Trang Xuất: codec, độ phân giải, fps, encoder, nơi lưu, nút xuất / thêm vào hàng đợi, tiến trình, nhật ký.
+"""Trang Xuất: codec, dòng tóm tắt khung xuất (đổi ở trang Video › Khung hình), fps, encoder, nơi lưu, nút xuất / thêm vào hàng đợi, tiến trình, nhật ký.
 
 Hàng đợi nằm ở trang riêng (queue_page.py)."""
 from __future__ import annotations
@@ -38,6 +38,7 @@ class ExportTab(QWidget):
     queueAddRequested = Signal()
     queueViewRequested = Signal()  # "Hàng đợi: N chờ — Xem" ở chân trang: sang trang Hàng đợi
     emptyActionRequested = Signal(int)  # nút ở màn hình trống: chuyển tới trang (0 = Video, 1 = Nhạc)
+    frameEditRequested = Signal()  # "Đổi" ở dòng Khung xuất: sang trang Video, thẻ Khung hình
 
     def __init__(self, settings: QSettings, parent=None):
         super().__init__(parent)
@@ -51,9 +52,7 @@ class ExportTab(QWidget):
         self.preset = QComboBox()
         for p in encoders.PRESETS.values():
             self.preset.addItem(p.label, p.key)
-        self.resolution = QComboBox()
-        for k, (label, _, _) in encoders.RESOLUTIONS.items():
-            self.resolution.addItem(label, k)
+        self._resolution = "1080p"  # khoá khung xuất: chọn ở trang Video › Khung hình, cửa sổ chính báo sang
         self.fps = QComboBox()
         for k, label in encoders.FPS_CHOICES.items():
             self.fps.addItem(label, k)
@@ -127,37 +126,24 @@ class ExportTab(QWidget):
         g_fmt = QGroupBox("Định dạng && Chất lượng Video")
         f = form(g_fmt)
         f.addRow(lab("Chuẩn nén (Codec)"), self.preset)
-        # gợi ý theo clip gốc: đổi độ phân giải / fps là làm lại từng khung (phóng to không nét hơn, tăng fps chỉ lặp khung)
-        self.fmt_hint = QLabel("")
-        self.fmt_hint.setObjectName("muted")
-        self.fmt_hint.setWordWrap(True)
-        self.fmt_hint.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
-        self.fmt_hint.setToolTip("Đổi độ phân giải / khung hình mỗi giây là làm lại từng khung hình:\n"
-                                 "• lớn hơn clip gốc: hình to ra nhưng không nét thêm, file nặng hơn\n"
-                                 "• fps cao hơn clip gốc: chỉ lặp lại khung cũ, không mượt hơn\n"
-                                 "Mẹo YouTube: tải bản 2K thì YouTube nén tốt hơn — chỉ chọn khi cố ý (nhớ hạ bitrate).")
-        self.match_btn = QPushButton("Theo clip gốc")
-        theme.tag(self.match_btn, variant="tonal")
-        self.match_btn.setToolTip("Đặt độ phân giải và khung hình/giây bằng clip gốc (clip phát nhiều nhất)")
-        self.match_btn.clicked.connect(self._match_source)
-        self.match_btn.hide()
-        self._src = None  # (rộng, cao, fps) của clip chính — main_window cập nhật
-        hint_row = QHBoxLayout()
-        hint_row.setContentsMargins(0, 0, 0, 0)
-        hint_row.setSpacing(theme.SP['md'])
-        hint_row.addWidget(self.fmt_hint, 1)
-        hint_row.addWidget(self.match_btn, 0, Qt.AlignmentFlag.AlignTop)
-        res_col = QVBoxLayout()
-        res_col.setContentsMargins(0, 0, 0, 0)
-        res_col.setSpacing(4)
-        res_col.addWidget(self.resolution)
-        res_col.addLayout(hint_row)
-        res_box = QWidget()
-        res_box.setLayout(res_col)
-        res_lab = lab("Độ phân giải")
-        res_lab.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-        res_lab.setContentsMargins(0, 6, 0, 0)
-        f.addRow(res_lab, res_box)
+        # khung xuất (tỉ lệ + cỡ + cách lấp khung) chọn một chỗ ở trang Video › Khung hình — đây chỉ tóm tắt
+        self.frame_summary = QLabel("Khung 1920×1080 (16:9) · Viền đen")
+        self.frame_summary.setToolTip("Tỉ lệ, cỡ khung và cách lấp khung cho clip khác tỉ lệ — chỉnh ở trang Video, "
+                                      "thẻ Khung hình (có ảnh xem trước)")
+        self.frame_edit = QPushButton("Đổi")
+        theme.tag(self.frame_edit, variant="tonal")
+        self.frame_edit.setIcon(icons.icon("crop", 13))
+        self.frame_edit.setIconSize(QSize(13, 13))
+        self.frame_edit.setToolTip("Mở trang Video, thẻ Khung hình")
+        self.frame_edit.clicked.connect(lambda: self.frameEditRequested.emit())
+        frame_row = QHBoxLayout()
+        frame_row.setContentsMargins(0, 0, 0, 0)
+        frame_row.setSpacing(theme.SP['md'])
+        frame_row.addWidget(self.frame_summary, 1)
+        frame_row.addWidget(self.frame_edit)
+        frame_box = QWidget()
+        frame_box.setLayout(frame_row)
+        f.addRow(lab("Khung xuất"), frame_box)
         f.addRow(lab("Khung hình/giây"), self.fps)
         f.addRow(lab("Bộ mã hoá (GPU/CPU)"), self.encoder)
         self.quality.setToolTip("Độ nét phần HÌNH ẢNH của video. Không ảnh hưởng tới âm thanh.\n"
@@ -450,7 +436,7 @@ class ExportTab(QWidget):
         lay.addWidget(scroll, 1)
         lay.addWidget(footer)
 
-        for cb in (self.preset, self.resolution, self.fps, self.encoder, self.quality, self.audio, self.cap):
+        for cb in (self.preset, self.fps, self.encoder, self.quality, self.audio, self.cap):
             cb.currentIndexChanged.connect(self._emit)
             # long item texts must not set the page's minimum width (bigger fonts)
             cb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
@@ -470,7 +456,7 @@ class ExportTab(QWidget):
     def load(self, ex: ExportSettings) -> None:
         self._loading = True
         set_combo(self.preset, ex.preset)
-        set_combo(self.resolution, ex.resolution)
+        self._resolution = ex.resolution
         set_combo(self.fps, ex.fps)
         self._wanted_encoder = ex.encoder
         set_combo(self.encoder, ex.encoder)
@@ -493,7 +479,7 @@ class ExportTab(QWidget):
     def collect(self) -> ExportSettings:
         return ExportSettings(
             preset=self.preset.currentData(),
-            resolution=self.resolution.currentData(),
+            resolution=self._resolution,
             fps=self.fps.currentData(),
             encoder=(self.encoder.currentData() if self.encoder.isEnabled()
                      else getattr(self, "_wanted_encoder", "auto")) or "auto",
@@ -628,23 +614,17 @@ class ExportTab(QWidget):
             key = "source"
         set_combo(self.fps, key)
 
-    def set_source(self, src: tuple[int, int, float] | None, out: tuple[int, int, float]) -> None:
-        """Clip gốc (clip phát nhiều nhất) so với cỡ / fps sẽ xuất → dòng gợi ý dưới ô Độ phân giải."""
-        self._src = src
-        text, tone, mismatch = encoders.output_advice(*src, *out) if src else ("", "", False)
-        self.fmt_hint.setText(text)
-        self.fmt_hint.setVisible(bool(text))
-        theme.tag(self.fmt_hint, tone=tone)
-        self.match_btn.setVisible(mismatch)
-        if src:
-            self.match_btn.setToolTip(f"Đặt độ phân giải {encoders.res_name(src[0], src[1])} và {src[2]:g} fps "
-                                      "bằng clip gốc (clip phát nhiều nhất)")
+    # ---------- khung xuất (chọn ở trang Video › Khung hình) ----------
+    def set_resolution_key(self, key: str) -> None:
+        """Khoá khung xuất đang chọn ở thẻ Khung hình → `collect()` trả đúng khoá này (không đổi khoá cũ)."""
+        self._resolution = key
 
-    def _match_source(self) -> None:
-        if not self._src:
-            return
-        w_, h_, _ = self._src
-        set_combo(self.resolution, encoders.res_key(w_, h_))
+    def set_frame_summary(self, text: str) -> None:
+        """Dòng "Khung 1080×1080 (1:1) · Nền mờ" cạnh nút Đổi."""
+        self.frame_summary.setText(text)
+
+    def match_source_fps(self) -> None:
+        """Nút "Theo clip gốc" ở thẻ Khung hình: khung hình/giây cũng theo clip gốc."""
         set_combo(self.fps, "source")
 
     def set_format(self, width: int, height: int, fps: float) -> None:
