@@ -818,12 +818,30 @@ class MainWindow(QMainWindow):
         from .preview_player import PreviewPanel
         self.viewer = PreviewPanel(self.settings, self)
         self.viewer.setMinimumWidth(320)
+        # cột phải: trình phát ở trên, khung cài đặt của trang ở dưới (như Premiere / CapCut), vạch chia kéo được.
+        # Trang Video đưa các thẻ cài đặt vào đây; trang không có khung cài đặt (Nhạc, Xuất) → khung dưới ẩn.
+        self.inspector_stack = QStackedWidget()
+        self.inspector_stack.setObjectName("inspectorStack")
+        self.inspector_stack.addWidget(self.video_tab.inspector())  # trang 0 = Video
+        self.right_split = QSplitter(Qt.Orientation.Vertical)
+        self.right_split.setObjectName("viewerSplit")
+        self.right_split.setHandleWidth(3)
+        self.right_split.setChildrenCollapsible(False)
+        self.right_split.addWidget(self.viewer)
+        self.right_split.addWidget(self.inspector_stack)
+        self.right_split.setStretchFactor(0, 2)
+        self.right_split.setStretchFactor(1, 3)
+        vstate = self.settings.value("ui/viewer_split")
+        # đã có vị trí người dùng chọn: giữ; chưa có thì tự đặt theo cột (xem _fit_viewer_split)
+        self._vsplit_user = vstate is not None and self.right_split.restoreState(vstate)
+        self._vsplit_state = vstate if self._vsplit_user else None
+        self.right_split.splitterMoved.connect(self._viewer_split_moved)
         self.work = QSplitter(Qt.Orientation.Horizontal)
         self.work.setObjectName("workSplit")
         self.work.setHandleWidth(3)
         self.work.setChildrenCollapsible(False)
         self.work.addWidget(self.stack)
-        self.work.addWidget(self.viewer)
+        self.work.addWidget(self.right_split)
         self.work.setStretchFactor(0, 2)
         self.work.setStretchFactor(1, 1)
         state = self.settings.value("ui/work_split")
@@ -938,7 +956,10 @@ class MainWindow(QMainWindow):
         self.tl_toggle.setVisible(on_steps)
         if hasattr(self, "viewer"):
             was = self.viewer.isVisible()
-            self.viewer.setVisible(on_steps)
+            if self.inspector_stack.isVisible() and idx != 0:
+                self._capture_viewer_split()  # khung dưới sắp ẩn: nhớ vạch chia lúc còn đủ hai khung
+            self.right_split.setVisible(on_steps)
+            self.inspector_stack.setVisible(idx == 0)  # chỉ trang Video có khung cài đặt dưới trình phát
             if not on_steps and self.viewer.is_playing():
                 self.viewer.player.pause()  # sang trang khác (Cài đặt, Hướng dẫn…): dừng phát
             if on_steps and not was:
@@ -991,6 +1012,47 @@ class MainWindow(QMainWindow):
         height = self.stack.height() if self.stack.height() > 200 else 0
         for page in self.pages:
             page.adapt(avail, height)
+        self._fit_viewer_split()
+
+    def _viewer_default_height(self) -> int:
+        """Trình phát cao ~40 % cột, nhưng không thấp hơn khung 16:9 vừa bề rộng cột + phần nút (hình không bị ép dẹt)."""
+        rs = self.right_split
+        lay = self.viewer.layout()
+        view_w, controls = rs.width(), 0
+        for i in range(lay.count()):
+            it = lay.itemAt(i)
+            sub = it.layout()
+            if sub is not None and sub.indexOf(self.viewer.view) >= 0:  # hàng chứa khung hình: tính theo 16:9
+                m = sub.contentsMargins()
+                view_w = max(1, rs.width() - m.left() - m.right())
+            else:  # hàng trên (tiêu đề), thanh tua, nút điều khiển
+                controls += it.sizeHint().height()
+        return max(int(rs.height() * 0.4), int(view_w * 9 / 16) + controls)
+
+    def _fit_viewer_split(self) -> None:
+        """Chưa tự kéo vạch chia trình phát / cài đặt: đặt theo cột (đổi cỡ cửa sổ, Khung lớn → đặt lại)."""
+        rs = self.right_split
+        if self._vsplit_user or not self.inspector_stack.isVisible() or rs.height() < 300:
+            return
+        total = sum(rs.sizes())
+        top = min(self._viewer_default_height(), total - self.inspector_stack.minimumSizeHint().height())
+        if abs(rs.sizes()[0] - top) > 2:
+            rs.setSizes([top, total - top])
+
+    def _viewer_split_moved(self, *_) -> None:
+        self._vsplit_user = True  # người dùng tự kéo: từ đó giữ đúng chỗ đã kéo (cả lần mở app sau)
+        self._capture_viewer_split()
+
+    def _capture_viewer_split(self) -> None:
+        if self._vsplit_user and self.inspector_stack.isVisible() and min(self.right_split.sizes() or [0]) > 0:
+            self._vsplit_state = self.right_split.saveState()
+
+    def _save_viewer_split(self) -> None:
+        """Lưu vị trí vạch chia trình phát / cài đặt người dùng đã kéo (gọi khi đóng app). Chưa kéo thì không lưu: lần
+        sau vẫn tự đặt theo cột."""
+        self._capture_viewer_split()
+        if self._vsplit_state is not None:
+            self.settings.setValue("ui/viewer_split", self._vsplit_state)
 
     def _update_header_chips_visibility(self) -> None:
         width = self.width()
@@ -3495,6 +3557,7 @@ class MainWindow(QMainWindow):
             except Exception:  # noqa: BLE001
                 pass
         self.settings.setValue("window/geometry", self.saveGeometry())
+        self._save_viewer_split()
         self.settings.setValue("project/path", self.project_path or "")
         self.settings.sync()
         try:

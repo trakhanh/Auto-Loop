@@ -339,8 +339,8 @@ QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border:
 QSplitter::handle {{ background: transparent; }}
 QSplitter::handle:horizontal {{ width: 8px; }}
 QSplitter::handle:vertical {{ height: 8px; }}
-QSplitter#workSplit::handle {{ background: {t['line_subtle']}; }}
-QSplitter#workSplit::handle:hover {{ background: {t['accent']}; }}
+QSplitter#workSplit::handle, QSplitter#viewerSplit::handle {{ background: {t['line_subtle']}; }}
+QSplitter#workSplit::handle:hover, QSplitter#viewerSplit::handle:hover {{ background: {t['accent']}; }}
 QStatusBar {{ background: {t['panel']}; color: {t['text_muted']}; border-top: 1px solid {t['line']}; }}
 QMessageBox {{ background: {t['overlay']}; }}
 QMenu {{ background: {t['overlay']}; border: 1px solid {t['line']}; padding: 4px; border-radius: {R['lg']}px; }}

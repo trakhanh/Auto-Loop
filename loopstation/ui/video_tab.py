@@ -13,7 +13,7 @@ from PySide6.QtGui import QColor, QFontMetrics, QIcon, QKeySequence, QPixmap, QR
 from PySide6.QtWidgets import (
     QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QFrame, QGroupBox, QHBoxLayout,
     QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSlider,
-    QSpinBox, QSplitter, QTabWidget, QTextEdit, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QSpinBox, QTabWidget, QTextEdit, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from ..core import seam as seam_mod
@@ -195,6 +195,7 @@ class VideoTab(QWidget):
     # sắp mở hộp thoại / cửa sổ tự phát hình, tiếng (Đoạn lấy, mở file bằng app khác) → cửa sổ chính dừng trình phát
     media_dialog_opening = Signal()
     _seamMeasured = Signal()  # đo xong chỗ nối của một clip (luồng nền → giao diện)
+    TAB_KEYS = ("length", "frame", "audio", "look")  # thứ tự các thẻ cài đặt (Độ dài / Khung hình / Tiếng / Màu & Logo)
 
     def __init__(self, settings: QSettings, parent=None):
         super().__init__(parent)
@@ -629,21 +630,12 @@ class VideoTab(QWidget):
         foot = QHBoxLayout()
         foot.setSpacing(8)
         foot.addStretch(1)
-        # xếp dọc (cửa sổ vừa): phần cài đặt nằm dưới bảng → nút này cuộn xuống đó
-        self.settings_btn = w.ShrinkButton("Cài đặt video")
-        self.settings_btn.setObjectName("ghost")
-        self.settings_btn.setIcon(icons.icon("down", 14, "text_2"))
-        self.settings_btn.setIconSize(QSize(14, 14))
-        self.settings_btn.setToolTip("Cuộn xuống phần cài đặt: độ dài video, thứ tự, khung hình, âm thanh, màu & logo")
-        self.settings_btn.clicked.connect(lambda: w.scroll_page_to_bottom(self))
-        self.settings_btn.setVisible(False)
-        foot.addWidget(self.settings_btn)
         foot.addWidget(self.preview_toggle)
         foot.addWidget(self.next_btn)
         lv.addLayout(foot)
         lv.addWidget(self.preview)
 
-        # ----- Cột phải: Cài đặt chia thành 2 tab gọn gàng, không phải cuộn dài -----
+        # ----- Khung cài đặt (inspector): cửa sổ chính đặt dưới trình phát, 4 thẻ -----
         # 1. Độ dài video
         self.length_mode = combo(LENGTH)
         self.target = hms_edit()
@@ -772,13 +764,18 @@ class VideoTab(QWidget):
         t1_lay.addWidget(g_book)
         t1_lay.addStretch(1)
 
-        tab2 = QWidget()
-        t2_lay = QVBoxLayout(tab2)
-        t2_lay.setContentsMargins(0, 4, 4, 0)
-        t2_lay.setSpacing(8)
-        t2_lay.addWidget(g_img)
-        t2_lay.addWidget(g_audio)
-        t2_lay.addStretch(1)
+        def page_of(*groups: QWidget) -> QWidget:
+            pg = QWidget()
+            pl = QVBoxLayout(pg)
+            pl.setContentsMargins(0, 4, 4, 0)
+            pl.setSpacing(8)
+            for g in groups:
+                pl.addWidget(g)
+            pl.addStretch(1)
+            return pg
+
+        tab_frame = page_of(g_img)
+        tab_audio = page_of(g_audio)
 
         from .look_panel import LookPanel
         self.look = LookPanel(settings, slider_spin_row)
@@ -798,13 +795,15 @@ class VideoTab(QWidget):
             return sa
 
         self.right_tabs = QTabWidget()
-        self.right_tabs.addTab(scrolled(tab1), "Độ dài")
-        self.right_tabs.addTab(scrolled(tab2), "Khung && Tiếng")
-        self.right_tabs.addTab(look_scroll, "Màu && Logo")
-        self.right_tabs.setTabToolTip(0, "Video dài bao lâu, thứ tự phát, Intro / Outro")
-        self.right_tabs.setTabToolTip(1, "Clip khác tỉ lệ, ảnh tĩnh, mờ dần cuối video, tiếng gốc & âm lượng")
-        self.right_tabs.setTabToolTip(2, "Chỉnh màu, đóng logo / khung PNG — có ảnh xem trước")
-        self._tab_icons = ("clock", "image", "palette")  # biểu tượng giúp nhận ra thẻ nhanh hơn đọc chữ
+        # thứ tự thẻ = TAB_KEYS; nhãn ngắn + biểu tượng (biểu tượng giúp nhận ra thẻ nhanh hơn đọc chữ)
+        for page, text, tip in (
+                (scrolled(tab1), "Độ dài", "Video dài bao lâu, thứ tự phát, Intro / Outro"),
+                (scrolled(tab_frame), "Khung hình", "Clip khác tỉ lệ khung, ảnh tĩnh hiện bao lâu, mờ dần cuối video"),
+                (scrolled(tab_audio), "Tiếng", "Tiếng gốc clip, lọc tạp âm, âm lượng ở Bảng trộn âm"),
+                (look_scroll, "Màu && Logo", "Chỉnh màu, đóng logo / khung PNG — có ảnh xem trước")):
+            self.right_tabs.setTabToolTip(self.right_tabs.addTab(page, text), tip)
+        self._tab_texts = {k: self.right_tabs.tabText(i) for i, k in enumerate(self.TAB_KEYS)}
+        self._tab_icons = ("clock", "crop", "volume", "palette")
         self.right_tabs.setIconSize(QSize(15, 15))
         self.right_tabs.setDocumentMode(True)  # thanh tab trải hết bề ngang cột
         bar = self.right_tabs.tabBar()
@@ -818,22 +817,15 @@ class VideoTab(QWidget):
         self.right_tabs.setMinimumWidth(390)
         left.setMinimumWidth(420)
 
-        right_panel = QWidget()
-        rp_lay = QVBoxLayout(right_panel)
+        # khung cài đặt không nằm trong trang: cửa sổ chính đặt nó dưới trình phát (cột phải), bảng clip chiếm trọn trang
+        self._inspector = QWidget(self)  # thuộc trang (cùng sống / chết); cửa sổ chính lấy sang khung dưới trình phát
+        self._inspector.setObjectName("inspector")
+        self._inspector.hide()  # trang đứng riêng (test): không đè lên bảng
+        rp_lay = QVBoxLayout(self._inspector)
         rp_lay.setContentsMargins(0, 0, 0, 0)
-        rp_lay.setSpacing(8)
+        rp_lay.setSpacing(0)
         rp_lay.addWidget(self.right_tabs, 1)
-
-        split = QSplitter(Qt.Orientation.Horizontal)
-        split.setChildrenCollapsible(False)
-        split.addWidget(left)
-        split.addWidget(right_panel)
-        split.setStretchFactor(0, 3)
-        split.setStretchFactor(1, 1)
-        split.setSizes([980, 460])
-        self.split = split
-        # người dùng tự kéo vạch chia: từ đó chỉ giữ bề rộng tối thiểu, không tự cân lại nữa
-        split.splitterMoved.connect(lambda *_: getattr(self, "_balancing", False) or setattr(self, "_user_split", True))
+        self.left_col = left
         self.timeline = TimelineBar()
         self.timeline.clipMoveRequested.connect(self.move_clip_row)  # kéo khối clip = đổi chỗ dòng
 
@@ -855,7 +847,7 @@ class VideoTab(QWidget):
         lay = QVBoxLayout(self)
         theme.page_layout(lay)
         lay.addWidget(self.mode_banner)
-        lay.addWidget(split, 1)
+        lay.addWidget(left, 1)
 
         self.source.currentIndexChanged.connect(self._on_source_changed)  # trước _emit: collect() thấy ngay
         for wdg in (self.order, self.length_mode, self.fill, self.fit, self.crop_keep, self.source, self.denoise):
@@ -873,9 +865,17 @@ class VideoTab(QWidget):
         self.intro.changed.connect(self._emit)
         self.outro.changed.connect(self._emit)
 
+    def inspector(self) -> QWidget:
+        """Khung cài đặt của trang (các thẻ). Cửa sổ chính đặt nó dưới trình phát; luôn trả cùng một khung."""
+        return self._inspector
+
+    def show_tab(self, key: str) -> None:
+        """Mở thẻ cài đặt theo khoá trong TAB_KEYS ("length" / "frame" / "audio" / "look")."""
+        self.right_tabs.setCurrentIndex(self.TAB_KEYS.index(key))
+
     def _fit_tabs(self) -> None:
         """Thanh tab cài đặt vừa bề ngang cột: đủ chỗ thì chữ to + biểu tượng; chật thì bỏ biểu tượng (chữ vẫn to);
-        rất chật (cỡ chữ lớn) mới thu chữ nhỏ một bậc — 3 thẻ không bao giờ bị cắt mép."""
+        rất chật (cỡ chữ lớn) mới thu chữ nhỏ một bậc — 4 thẻ không bao giờ bị cắt mép."""
         bar = self.right_tabs.tabBar()
         avail = max(1, self.right_tabs.width())
         for mode in ("full", "noicon", "small"):
@@ -986,7 +986,8 @@ class VideoTab(QWidget):
         video_only = mode == "video_only"
         self.mode_banner.setVisible(music_only)
         self.timeline.setEnabled(not music_only)
-        self.split.setEnabled(not music_only)
+        self.left_col.setEnabled(not music_only)
+        self._inspector.setEnabled(not music_only)
         # "Theo độ dài nhạc" vô nghĩa khi không có nhạc
         item = self.length_mode.model().item(self.length_mode.findData("music"))
         if item is not None:
@@ -1607,23 +1608,12 @@ class VideoTab(QWidget):
         return max(390, need + self.style().pixelMetric(self.style().PixelMetric.PM_ScrollBarExtent) + 6)
 
     def adapt(self, width: int, height: int = 0) -> None:
-        """Gọi từ cửa sổ chính khi đổi kích thước: hẹp thì xếp phần cài đặt xuống dưới (bảng cao vừa một màn hình).
-
-        Cột cài đặt tự cân: không bao giờ hẹp hơn nội dung (ô không bị cắt mép), rộng ra theo màn hình tới ~40 %;
-        đã tự kéo vạch chia thì chỉ giữ mức tối thiểu, không kéo lại."""
+        """Gọi từ cửa sổ chính khi đổi kích thước. Bảng clip chiếm trọn trang (khung cài đặt nằm dưới trình phát, không
+        còn xếp xuống dưới bảng); ở đây chỉ giữ khung cài đặt không hẹp hơn nội dung thẻ rộng nhất (đo theo cỡ chữ đang
+        dùng) để ô không bị cắt mép."""
         side = self._side_need()
-        w.adapt_tab(self, width, height, side, 880, 470)
-        if self.split.orientation() != Qt.Orientation.Horizontal:
-            return
-        self.split.widget(1).setMinimumWidth(side)
-        if getattr(self, "_user_split", False):
-            return
-        want = max(side, min(500, int(width * 0.40)))
-        cur = self.split.sizes()
-        if len(cur) == 2 and abs(cur[1] - want) > 6 and sum(cur) > want + 300:
-            self._balancing = True
-            self.split.setSizes([sum(cur) - want, want])
-            self._balancing = False
+        if self._inspector.minimumWidth() != side:
+            self._inspector.setMinimumWidth(side)
 
     def _open_file(self, path: str) -> None:
         """Bấm đúp tên file: mở bằng app mặc định (tự phát) → trình phát chính dừng trước."""
@@ -2205,10 +2195,18 @@ class VideoTab(QWidget):
         else:
             self.next_btn.setText("Tiếp theo: Chọn nhạc")
 
-        # Chấm báo hiệu trên tiêu đề tab phụ khi có tuỳ chỉnh khác mặc định
-        has_custom_tab2 = (self.fit.currentData() != "letterbox" or self.source.currentData() != "mix"
-                           or self.fade_out.value() != 3.0)
-        self.right_tabs.setTabText(1, "Khung && Tiếng ●" if has_custom_tab2 else "Khung && Tiếng")
+        # Chấm báo hiệu trên tiêu đề thẻ khi có tuỳ chỉnh khác mặc định
+        custom = {"frame": self.fit.currentData() != "letterbox" or self.fade_out.value() != 3.0,
+                  "audio": src != "mix"}
+        retext = False
+        for key, on in custom.items():
+            i = self.TAB_KEYS.index(key)
+            text = self._tab_texts[key] + (" ●" if on else "")
+            if self.right_tabs.tabText(i) != text:
+                self.right_tabs.setTabText(i, text)
+                retext = True
+        if retext:
+            self._fit_tabs()  # thêm / bớt chấm: thanh thẻ đo lại cho vừa cột
 
     def _emit(self, *_, step: bool = False) -> None:
         """`step=True` (hoặc bảng báo một thao tác trọn vẹn: xoá, đổi thứ tự…): ghi ngay một bước Hoàn tác — trước

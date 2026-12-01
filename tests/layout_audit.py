@@ -185,7 +185,8 @@ check("lăn chuột qua thanh trượt / ô % không đổi âm lượng", (mx.v
       f"{before} → {(mx.values(), mx.music.slider.value())}")
 win.go_to(0)
 pump(0.5)
-combos = [c for c in win.video_tab.findChildren(QComboBox)]
+# khung cài đặt nằm dưới trình phát (ngoài trang): gộp cả các ô ở đó
+combos = win.video_tab.findChildren(QComboBox) + win.video_tab.inspector().findChildren(QComboBox)
 vals = [c.currentIndex() for c in combos]
 for c in combos:
     c.setFocus()

@@ -1162,7 +1162,8 @@ class ListToolbar(QWidget):
 
 
 def adapt_tab(tab, width: int, height: int, side_min: int, stacked_base: int, stacked_extra: int) -> None:
-    """`adapt` chung của trang Video / Nhạc: hẹp thì xếp cài đặt xuống dưới, hiện nút "Cài đặt…" ở thanh chân."""
+    """`adapt` của trang Nhạc: hẹp thì xếp cài đặt xuống dưới, hiện nút "Cài đặt…" ở thanh chân. (Trang Video không
+    dùng nữa: cài đặt nằm dưới trình phát.)"""
     first = max(430, height - 4) if height > 200 else 0
     adapt_split(tab.split, width, 940, side_min=side_min, page=tab, stacked_height=(first or stacked_base) + stacked_extra,
                 first_height=first)
