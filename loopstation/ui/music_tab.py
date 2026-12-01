@@ -6,7 +6,7 @@ import random
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QSettings, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
     QMessageBox, QPushButton, QScrollArea, QSpinBox, QSplitter, QTreeWidget, QTreeWidgetItem,
@@ -22,7 +22,8 @@ from . import widgets as w
 from .mixer_panel import MixerPanel
 from .video_tab import combo, hms_edit, quick_buttons, set_combo
 
-COL_NAME, COL_DUR, COL_PLAYS, COL_VOL, COL_LUFS = range(5)
+COL_NAME, COL_DUR, COL_PLAYS, COL_VOL, COL_LUFS, COL_MARK = range(6)  # COL_MARK: biểu tượng ghim, ngay sau tên bài
+PIN_TIP = "Ghim bài: luôn có trong file (mọi bản), kể cả khi giới hạn độ dài / nhiều bản"
 ORDER = [("list", "Theo thứ tự trong bảng"), ("shuffle", "Ngẫu nhiên"),
          ("shuffle_no_repeat", "Ngẫu nhiên — không lặp bài liền nhau")]
 EXPORT_MODE = [("target", "Theo thời lượng"), ("rounds", "Theo số lượt playlist")]
@@ -52,7 +53,7 @@ class MusicTab(QWidget):
         self.banner.setObjectName("info")
         self.banner.setWordWrap(True)
 
-        self.list = w.MediaList(["Tên bài nhạc", "Thời lượng", "Số lần/lượt", "Âm lượng %", "Độ to gốc"])
+        self.list = w.MediaList(["Tên bài nhạc", "Thời lượng", "Số lần/lượt", "Âm lượng %", "Độ to gốc", ""])
         theme.on_change(self.list, lambda _wd: (self._refresh_track_styles(), self._update_pin_info()))
         self.list.placeholder = (
             "Chưa có bài nhạc nào trong playlist\n"
@@ -64,6 +65,12 @@ class MusicTab(QWidget):
         hdr = self.list.header()
         hdr.setStretchLastSection(False)
         hdr.setSectionResizeMode(COL_NAME, QHeaderView.ResizeMode.Stretch)
+        self.list.set_marks(COL_MARK, [w.Mark("pin", "pin", PIN_TIP,
+                                              lambda it: bool(getattr(it.data(0, w.ROLE_DATA), "pinned", False)),
+                                              self._toggle_pin)])
+        hdr.moveSection(hdr.visualIndex(COL_MARK), 1)
+        self.list.headerItem().setToolTip(COL_MARK, "📌 Ghim bài: bấm biểu tượng trên dòng để bật / tắt (đang bôi đen "
+                                                    "nhiều bài: áp cho cả các bài đó). Chuột phải vẫn có")
 
         def size_cols(*_) -> None:  # column widths follow the font size so header text is never clipped
             for col, width in ((COL_DUR, 92), (COL_PLAYS, 102), (COL_VOL, 96), (COL_LUFS, 110)):
@@ -676,7 +683,8 @@ class MusicTab(QWidget):
 
     # ---------- ghim bài / nhiều bản ----------
     def _toggle_pin(self, item) -> None:
-        sel = self.list.selectedItems() or [item]
+        """Ghim / bỏ ghim bài (cả các bài đang bôi đen nếu bấm vào một trong số đó) — chuột phải hoặc biểu tượng 📌."""
+        sel = self.list.selectedItems() if item.isSelected() else [item]
         on = not item.data(0, w.ROLE_DATA).pinned
         for it in sel:
             t: MusicTrack = it.data(0, w.ROLE_DATA)
@@ -687,7 +695,7 @@ class MusicTab(QWidget):
 
     def _style_pin(self, it) -> None:
         t: MusicTrack = it.data(0, w.ROLE_DATA)
-        it.setIcon(COL_NAME, icons.icon("pin", 14, "warn_text") if t.pinned else QIcon())
+        # trạng thái ghim vẽ ở cột biểu tượng (COL_MARK); tên bài chỉ còn chú thích
         tip = t.path + ("\nBài ghim: luôn có trong file (mọi bản)" if t.pinned else "")
         it.setToolTip(COL_NAME, tip)
 
@@ -697,7 +705,7 @@ class MusicTab(QWidget):
             shown = ", ".join(pins[:2]) + (f" và {len(pins) - 2} bài nữa" if len(pins) > 2 else "")
             self.pin_info.setText(f"<span style='color:{theme.T['warn_text']}'>Đã ghim {len(pins)} bài:</span> {shown}")
         else:
-            self.pin_info.setText("Chưa ghim bài nào — chuột phải một bài → <i>Ghim</i> để bài đó luôn có trong file.")
+            self.pin_info.setText("Chưa ghim bài nào — bấm 📌 trên dòng (hoặc chuột phải → <i>Ghim</i>) để bài đó luôn có trong file.")
         self.lbl_pin_pos.setVisible(bool(pins))
         self.pin_pos.setVisible(bool(pins))
 
@@ -755,7 +763,7 @@ class MusicTab(QWidget):
         lst = self.list
         need = lst.fontMetrics().horizontalAdvance("0") * 18 + 44
         widths = {c: theme.px(x) for c, x in ((COL_DUR, 92), (COL_PLAYS, 102), (COL_VOL, 96), (COL_LUFS, 110))}
-        free = lst.viewport().width() - sum(widths.values())
+        free = lst.viewport().width() - sum(widths.values()) - lst.columnWidth(COL_MARK)
         for c in (COL_LUFS, COL_VOL):
             hide = free < need
             lst.setColumnHidden(c, hide)

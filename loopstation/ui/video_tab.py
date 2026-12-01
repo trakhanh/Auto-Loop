@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import random
+import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
@@ -26,7 +27,12 @@ from .interleave_dialog import InterleaveDialog, has_base_candidate
 from .trim_dialog import MIN_KEEP, TrimDialog, clamp_trim, trim_text
 from .frame_panel import FIT_CHOICES, FramePanel
 
-COL_NAME, COL_INFO, COL_TRIM, COL_PLAYS, COL_STRETCH, COL_LOOPXF, COL_NEXTXF, COL_DUR, COL_MUSIC = range(9)
+COL_NAME, COL_INFO, COL_TRIM, COL_PLAYS, COL_STRETCH, COL_LOOPXF, COL_NEXTXF, COL_DUR, COL_MUSIC, COL_MARK = range(10)
+# biểu tượng bấm được trên từng dòng (cột COL_MARK, đứng ngay sau ô tick): ghim · clip mở đầu
+PIN_TIP = "Ghim chỗ này khi trộn ngẫu nhiên: thứ tự trộn vẫn giữ clip ở đúng vị trí trong bảng. Ctrl+Z để hoàn tác"
+PIN_ONLY_SHUFFLE = "\n(chỉ có tác dụng khi Thứ tự clip là Ngẫu nhiên — thẻ Độ dài)"
+OPENER_TIP = ("Clip mở đầu: Thêm nhiều bản / Trộn bản mới cho mỗi bản mở đầu bằng một clip mở đầu (theo thứ tự đánh "
+              "dấu), phía sau trộn ngẫu nhiên. Ctrl+Z để hoàn tác")
 ROLE_MUSIC = Qt.ItemDataRole.UserRole + 40  # ô Nhạc: (có nhạc, đường dẫn bài mở đầu hoặc "")
 
 ORDER = [("list", "Theo thứ tự trong bảng"), ("shuffle", "Ngẫu nhiên — xem thứ tự ngay trên bảng clip")]
@@ -208,7 +214,7 @@ class VideoTab(QWidget):
 
         # ----- bảng clip -----
         self.list = w.MediaList(["Clip", "Thông tin nguồn", "Đoạn lấy", "Số lần phát", "Tự giãn",
-                                 "Nối loop", "Sang clip", "Thời lượng", "Nhạc"])
+                                 "Nối loop", "Sang clip", "Thời lượng", "Nhạc", ""])
         theme.on_change(self.list, lambda _wd: self._refresh_rows())  # cột có màu nhấn (số lần phát…) đổi theo bộ màu
         self.list.setObjectName("clips")
         self.list.setIconSize(QSize(w.ThumbLoader.W, w.ThumbLoader.H))
@@ -243,6 +249,8 @@ class VideoTab(QWidget):
         head.setToolTip(COL_NAME, "Tên file và thông số của clip (độ phân giải · fps · thời lượng gốc)")
         head.setToolTip(COL_LOOPXF, "Crossfade giữa các lần loop của clip này. Cắt = nối thẳng")
         head.setToolTip(COL_NEXTXF, "Crossfade khi chuyển sang clip kế tiếp. Cắt = nối thẳng")
+        head.setToolTip(COL_MARK, "📌 Ghim chỗ này khi trộn ngẫu nhiên · ★ Clip mở đầu — bấm biểu tượng trên dòng để "
+                                  "bật / tắt (đang bôi đen nhiều dòng: áp cho cả các dòng đó). Chuột phải vẫn có")
         head.setToolTip(COL_MUSIC, "Bấm ô để chọn nhạc cho clip: Tiếp tục playlist · Không nhạc · Bắt đầu bằng bài X "
                                    "(phát bài đó từ đầu rồi tiếp playlist). Bôi đen nhiều dòng rồi bấm: áp cho cả các dòng")
         head.setTextAlignment(COL_NAME, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
@@ -256,6 +264,12 @@ class VideoTab(QWidget):
         self.list.openRequested.connect(self._open_file)
         self.list.itemDoubleClicked.connect(self._on_double_click)
         self.list.keep_pinned = True  # "Xáo ngẫu nhiên thứ tự" của bảng cũng giữ chỗ dòng ghim
+        self._pin_mark = w.Mark("pin", "pin", PIN_TIP + PIN_ONLY_SHUFFLE,
+                                lambda it: bool(getattr(it.data(0, w.ROLE_DATA), "pinned", False)), self._toggle_pin)
+        self._opener_mark = w.Mark("opener", "star", OPENER_TIP,
+                                   lambda it: getattr(it.data(0, w.ROLE_DATA), "opener", 0) > 0, self._toggle_opener)
+        self.list.set_marks(COL_MARK, [self._pin_mark, self._opener_mark])
+        hdr.moveSection(hdr.visualIndex(COL_MARK), 1)  # ngay sau ô tick + tên clip
         self.list.menu_extras = [("pin", "Ghim / bỏ ghim chỗ này khi trộn ngẫu nhiên", self._toggle_pin),
                                  ("to_start", "Đánh dấu / bỏ đánh dấu clip mở đầu (mỗi bản trộn một clip)",
                                   self._toggle_opener),
@@ -267,46 +281,70 @@ class VideoTab(QWidget):
                                  ("refresh", "Tạo bản lặp xuôi–ngược (hết giật chỗ nối)…", self._boomerang_rows)]
         self.toolbar = w.ListToolbar(self.list, self._add_files, self._add_folder, random.Random)
 
-        # ----- thanh đặt nhanh (Quick Action Bar) -----
+        # ----- thanh "Dòng đã chọn" (luôn hiện dưới bảng): mọi thao tác trên các dòng đang bôi đen -----
         self.bulk = QLineEdit("70")
-        self.bulk.setMaximumWidth(74)
         self.bulk.setValidator(QRegularExpressionValidator(QRegularExpression(w.PLAYS_RE)))
         self.bulk.setProperty("selectOnFocus", True)
         self.bulk.setToolTip("Nhập số lần (70), khoảng ngẫu nhiên (50-80), hoặc thời lượng muốn loop (10p, 10:00, 1h)")
+        self.bulk.setPlaceholderText("Số lần")
+        self.bulk.setMinimumWidth(56)
+        self.bulk.setMaximumWidth(84)
         self.bulk.returnPressed.connect(self._apply_bulk)
-        b_apply = QPushButton("Áp dụng")
-        b_apply.setToolTip("Gán số lần phát này cho các dòng đang chọn")
+        # giá trị hay dùng ×1 ×10 ×70 10p 1h: menu mở bằng nút ▾ riêng ngay cạnh ô (nhìn thấy rõ, không giấu trong ô)
+        self.bulk_presets = QMenu(self.bulk)
+        for p_txt, p_val, note in (("×1", "1", "không loop"), ("×10", "10", "10 lần"), ("×70", "70", "70 lần"),
+                                   ("10p", "10p", "loop đủ 10 phút"), ("1h", "1h", "loop đủ 1 giờ")):
+            act = self.bulk_presets.addAction(f"{p_txt}   {note}")
+            act.triggered.connect(lambda _=False, v=p_val: self._quick_plays(v))
+        self.bulk_drop = QPushButton()
+        self.bulk_drop.setObjectName("ghost")
+        self.bulk_drop.setProperty("icononly", True)
+        icons.bind(self.bulk_drop, "down", 14, "text_2")
+        self.bulk_drop.setIconSize(QSize(14, 14))
+        self.bulk_drop.setFixedWidth(30)
+        self.bulk_drop.setToolTip("Giá trị hay dùng: ×1, ×10, ×70, 10 phút, 1 giờ (chọn là áp luôn cho các dòng đang chọn)")
+        self.bulk_drop.clicked.connect(
+            lambda: self.bulk_presets.exec(self.bulk.mapToGlobal(self.bulk.rect().bottomLeft())))
+        self.bulk_apply = b_apply = QPushButton("Áp dụng")
+        b_apply.setObjectName("accentBtn")
         b_apply.clicked.connect(self._apply_bulk)
 
-        st_on = QPushButton("Bật tự giãn")
+        st_on = QPushButton("Bật")
         st_on.setObjectName("pill")
         st_on.setIcon(icons.icon("check", 13))
         st_on.setIconSize(QSize(13, 13))
-        st_on.setToolTip("Đánh dấu Tự giãn cho các dòng đang chọn")
         st_on.clicked.connect(lambda: self._set_stretch(True))
-        st_off = QPushButton("Bỏ giãn")
+        st_off = QPushButton("Bỏ")
         st_off.setObjectName("pill")
-        st_off.setToolTip("Bỏ đánh dấu Tự giãn cho các dòng đang chọn")
         st_off.clicked.connect(lambda: self._set_stretch(False))
         self.stretch_buttons = (st_on, st_off)
+        self.stretch_box = QWidget()  # "Tự giãn: Bật / Bỏ" — chỉ khi chế độ độ dài là tự giãn (ẩn / hiện cả cụm)
+        sbl = QHBoxLayout(self.stretch_box)
+        sbl.setContentsMargins(0, 0, 0, 0)
+        sbl.setSpacing(4)
+        sbl.addWidget(QLabel("Tự giãn"))
+        sbl.addWidget(st_on)
+        sbl.addWidget(st_off)
 
         self.bulk_loop = w.xf_spin()
         self.bulk_next = w.xf_spin()
         self.bulk_loop.setValue(1.0)
         self.bulk_next.setValue(1.0)
+        for sb in (self.bulk_loop, self.bulk_next):
+            sb.setMaximumWidth(78)
         x_apply = QPushButton("Áp dụng nối")
-        x_apply.setToolTip("Gán thời gian crossfade cho các dòng đang chọn")
         x_apply.clicked.connect(self._apply_xfade)
         x_clear = QPushButton("Bỏ nối")
         x_clear.setObjectName("pill")
-        x_clear.setToolTip("Bỏ crossfade: các dòng đang chọn quay về nối thẳng (Cắt) ở cả 2 cột")
         x_clear.clicked.connect(lambda: self._apply_xfade(clear=True))
-        self.undo_btn = QPushButton("Hoàn tác")
-        self.undo_btn.setObjectName("pill")
-        self.undo_btn.setIcon(icons.icon("undo", 13))
-        self.undo_btn.setIconSize(QSize(13, 13))
-        self.undo_btn.setToolTip("(Ctrl+Z) Quay lại bước trước trong bảng clip: số lần phát, cắt đoạn, nối, "
-                                 "nhân bản, xoá dòng, đổi thứ tự…")
+        self.undo_btn = QPushButton()
+        self.undo_btn.setObjectName("ghost")
+        self.undo_btn.setProperty("icononly", True)
+        self.undo_btn.setFixedSize(30, 30)
+        self.undo_btn.setIcon(icons.icon("undo", 15, "text_2"))
+        self.undo_btn.setIconSize(QSize(15, 15))
+        self.undo_btn.setToolTip("Hoàn tác (Ctrl+Z): quay lại bước trước trong bảng clip — số lần phát, cắt đoạn, nối, "
+                                 "ghim, nhân bản, xoá dòng, đổi thứ tự…")
         self.undo_btn.setEnabled(False)
         self.undo_btn.clicked.connect(self.undo)
         # Ctrl+Z dùng được khi đang ở trang Video dù đang bấm ở trình phát / dòng thời gian (nằm ngoài trang này);
@@ -322,57 +360,10 @@ class VideoTab(QWidget):
         self._hist_timer.setInterval(250)
         self._hist_timer.timeout.connect(self._flush_pending)
         preview_btn = QPushButton("Xem thử nối")
-        preview_btn.setObjectName("accentBtn")
-        icons.bind(preview_btn, "play", 13, "accent_text")
+        preview_btn.setObjectName("pill")
+        preview_btn.setIcon(icons.icon("play", 13))
         preview_btn.setIconSize(QSize(13, 13))
-        preview_btn.setToolTip("Xuất nhanh đoạn ngắn (clip đang chọn phát 2 lần rồi chuyển sang clip kế) để kiểm tra crossfade")
         preview_btn.clicked.connect(self._preview_seam)
-
-        quick_bar = QWidget()
-        quick_bar.setObjectName("quickBar")
-        gl = QVBoxLayout(quick_bar)
-        gl.setContentsMargins(theme.SP['lg'], theme.SP['md'], theme.SP['lg'], theme.SP['md'])
-        gl.setSpacing(6)
-
-        r1 = QHBoxLayout()
-        r1.setSpacing(6)
-        fast_ic = QLabel()
-        icons.bind(fast_ic, "sliders", 14, "accent_text")
-        lbl_fast = QLabel("Đặt nhanh")
-        lbl_fast.setProperty("role", "strong")
-        lbl_fast.setToolTip("Đặt số lần phát cho các dòng đang chọn trong bảng (bôi đen nhiều dòng để đặt cùng lúc)")
-        r1.addWidget(fast_ic)
-        r1.addWidget(lbl_fast)
-        self.bulk.setMinimumHeight(30)
-        self.bulk.setPlaceholderText("Số lần")
-        r1.addWidget(self.bulk)
-        # giá trị hay dùng: nằm trong ô nhập (mũi tên ▾ cuối ô) thay cho 5 nút rời ×1 ×10 ×70 10p 1h
-        self.bulk_presets = QMenu(self.bulk)
-        for p_txt, p_val, note in (("×1", "1", "không loop"), ("×10", "10", "10 lần"), ("×70", "70", "70 lần"),
-                                   ("10p", "10p", "loop đủ 10 phút"), ("1h", "1h", "loop đủ 1 giờ")):
-            act = self.bulk_presets.addAction(f"{p_txt}   {note}")
-            act.triggered.connect(lambda _=False, v=p_val: self._quick_plays(v))
-        drop = self.bulk.addAction(icons.icon("down", 14, "text_2"), QLineEdit.ActionPosition.TrailingPosition)
-        drop.setToolTip("Giá trị hay dùng: ×1, ×10, ×70, 10 phút, 1 giờ")
-        drop.triggered.connect(lambda: self.bulk_presets.exec(self.bulk.mapToGlobal(self.bulk.rect().bottomLeft())))
-        self.bulk.setMaximumWidth(104)
-        b_apply.setObjectName("accentBtn")
-        b_apply.setMinimumHeight(30)
-        r1.addWidget(b_apply)
-        r1.addStretch(1)
-        self.more_tools = QPushButton("Cắt && hoà hình ▾")
-        self.more_tools.setObjectName("ghost")
-        self.more_tools.setCheckable(True)
-        self.more_tools.setToolTip("Cắt đoạn & hoà hình — hiện thêm: tự giãn, bỏ đầu / bỏ cuối clip, nhân bản dòng, crossfade nối loop / sang clip, "
-                                   "xem thử chỗ nối")
-        r1.addWidget(self.more_tools)
-        self.undo_btn.setText("")
-        self.undo_btn.setObjectName("ghost")
-        self.undo_btn.setProperty("icononly", True)
-        self.undo_btn.setFixedSize(30, 30)
-        self.undo_btn.setIcon(icons.icon("undo", 15, "text_2"))
-        self.undo_btn.setIconSize(QSize(15, 15))
-        r1.addWidget(self.undo_btn)
 
         self.bulk_cut_start = QDoubleSpinBox()
         self.bulk_cut_end = QDoubleSpinBox()
@@ -384,17 +375,14 @@ class VideoTab(QWidget):
             sb.setMaximumWidth(84)
             sb.setValue(2.0)
         cut_apply = QPushButton("Áp dụng cắt")
-        cut_apply.setToolTip("Bỏ số giây này ở đầu và cuối của các clip đang chọn (chỉ lấy đoạn giữa)")
         cut_apply.clicked.connect(self._apply_cut)
         cut_reset = QPushButton("Lấy toàn bộ")
         cut_reset.setObjectName("pill")
-        cut_reset.setToolTip("Bỏ cắt: dùng nguyên clip cho các dòng đang chọn")
         cut_reset.clicked.connect(lambda: self._apply_cut(reset=True))
         dup_btn = QPushButton("Nhân bản")
+        dup_btn.setObjectName("pill")
         dup_btn.setIcon(icons.icon("copy", 13))
         dup_btn.setIconSize(QSize(13, 13))
-        dup_btn.setToolTip("(Ctrl+D) Tạo bản sao của clip đang chọn ngay bên dưới — dùng khi muốn phát lại clip đó ở chỗ khác, "
-                           "ví dụ A 10 phút → B → A 10 phút")
         dup_btn.clicked.connect(self._duplicate_selected)
         dup_key = QShortcut(QKeySequence("Ctrl+D"), self.list)
         dup_key.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -407,61 +395,65 @@ class VideoTab(QWidget):
             sc.setContext(Qt.ShortcutContext.WidgetShortcut)
             sc.activated.connect(fn)
         cut_dialog = QPushButton("Chọn đoạn…")
+        cut_dialog.setObjectName("pill")
         cut_dialog.setIcon(icons.icon("scissors", 13))
         cut_dialog.setIconSize(QSize(13, 13))
-        cut_dialog.setToolTip("Mở hộp thoại kéo chọn đoạn lấy, có ảnh khung đầu/cuối và xem thử")
         cut_dialog.clicked.connect(self._open_trim_selected)
-        r_cut = QHBoxLayout()
-        r_cut.setSpacing(6)
-        cut_ic = QLabel()
-        icons.bind(cut_ic, "scissors", 14, "accent_text")
-        r_cut.addWidget(cut_ic)
-        r_cut.addWidget(QLabel("Cắt đoạn:  Bỏ đầu"))
-        r_cut.addWidget(self.bulk_cut_start)
-        r_cut.addWidget(QLabel("Bỏ cuối"))
-        r_cut.addWidget(self.bulk_cut_end)
-        r_cut.addWidget(cut_apply)
-        r_cut.addWidget(cut_reset)
-        r_cut.addStretch(1)
-        r_cut.addWidget(dup_btn)
-        r_cut.addWidget(cut_dialog)
+        # nút chỉ làm việc trên dòng đang chọn: chưa chọn thì mờ, chú thích nói lý do (xem _sync_sel_bar)
+        self._sel_buttons: list[tuple[QPushButton, str]] = [
+            (b_apply, "Gán số lần phát này cho các dòng đang chọn"),
+            (cut_dialog, "Mở hộp thoại kéo chọn đoạn lấy, có ảnh khung đầu/cuối và xem thử"),
+            (dup_btn, "(Ctrl+D) Tạo bản sao của các dòng đang chọn ngay bên dưới — dùng khi muốn phát lại clip đó ở chỗ "
+                      "khác, ví dụ A 10 phút → B → A 10 phút"),
+            (cut_apply, "Bỏ số giây này ở đầu và cuối của các clip đang chọn (chỉ lấy đoạn giữa)"),
+            (cut_reset, "Bỏ cắt: dùng nguyên clip cho các dòng đang chọn"),
+            (x_apply, "Gán thời gian hoà hình (crossfade) Nối loop / Sang clip cho các dòng đang chọn"),
+            (x_clear, "Bỏ hoà hình: các dòng đang chọn quay về nối thẳng (Cắt) ở cả 2 cột"),
+            (preview_btn, "Xuất nhanh đoạn ngắn (clip đang chọn phát 2 lần rồi chuyển sang clip kế) để kiểm tra chỗ nối"),
+            (st_on, "Đánh dấu Tự giãn cho các dòng đang chọn"),
+            (st_off, "Bỏ đánh dấu Tự giãn cho các dòng đang chọn"),
+        ]
 
-        r_str = QHBoxLayout()
-        r_str.setSpacing(6)
-        r_str.addWidget(QLabel("Tự giãn:"))
-        r_str.addWidget(st_on)
-        r_str.addWidget(st_off)
-        r_str.addStretch(1)
+        self.sel_bar = QFrame()
+        self.sel_bar.setObjectName("quickBar")
+        gl = QVBoxLayout(self.sel_bar)
+        gl.setContentsMargins(theme.SP['lg'], theme.SP['sm'], theme.SP['sm'], theme.SP['sm'])
+        gl.setSpacing(4)
+        head = QHBoxLayout()
+        head.setSpacing(6)
+        sel_ic = QLabel()
+        icons.bind(sel_ic, "sliders", 14, "accent_text")
+        self.sel_label = QLabel()
+        self.sel_label.setProperty("role", "strong")
+        self.sel_label.setMinimumWidth(40)
+        self.sel_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.next_btn = w.ShrinkButton("Tiếp theo: Chọn nhạc")
+        self.next_btn.setObjectName("nextStepBtn")
+        self.next_btn.setIcon(icons.icon("arrow_right", 14, "text_on_accent"))
+        self.next_btn.setIconSize(QSize(14, 14))
+        self.next_btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.next_btn.clicked.connect(lambda: self.nextStepRequested.emit())  # clicked(bool) → tín hiệu không đối số
+        head.addWidget(sel_ic)
+        head.addWidget(self.sel_label, 1)
+        head.addWidget(self.next_btn)
+        gl.addLayout(head)
 
-        r2 = QHBoxLayout()
-        r2.setSpacing(6)
-        r2.addWidget(QLabel("Hoà hình:"))
-        r2.addWidget(QLabel("Nối loop"))
-        r2.addWidget(self.bulk_loop)
-        r2.addWidget(QLabel("Sang clip"))
-        r2.addWidget(self.bulk_next)
-        r2.addWidget(x_apply)
-        r2.addWidget(x_clear)
-        r2.addStretch(1)
-        r2.addWidget(preview_btn)
-        rows = [flow_row(row) for row in (r1, r_str, r_cut, r2)]  # tự xuống dòng khi khung hẹp → nút không bị cắt chữ
-        for box in rows:
-            gl.addWidget(box)
-        # hàng cắt đoạn + chuyển cảnh: gấp lại cho gọn, bấm nút để mở (nhớ lựa chọn)
-        self._extra_rows = rows[1:]
-
-        def show_more(on: bool) -> None:
-            for box in self._extra_rows:
-                if box.isVisible() != on and self.isVisible():
-                    motion.slide_visible(box, on, 200)  # mở / gấp mượt
-                else:
-                    box.setVisible(on)
-            self.more_tools.setText("Cắt && hoà hình ▴" if on else "Cắt && hoà hình ▾")
-            self.settings.setValue("ui/video_more_tools", "true" if on else "false")
-
-        self.more_tools.toggled.connect(show_more)
-        self.more_tools.setChecked(self.settings.value("ui/video_more_tools", "false") in (True, "true"))
-        show_more(self.more_tools.isChecked())
+        r_loop = QHBoxLayout()  # Lặp
+        r_loop.addWidget(QLabel("Số lần phát"))
+        r_loop.addWidget(self.bulk)
+        for b in (self.bulk_drop, b_apply, cut_dialog, dup_btn, self.undo_btn):
+            r_loop.addWidget(b)
+        r_cut = QHBoxLayout()  # Cắt đoạn
+        for wd in (QLabel("Cắt đoạn:"), QLabel("Bỏ đầu"), self.bulk_cut_start, QLabel("Bỏ cuối"), self.bulk_cut_end,
+                   cut_apply, cut_reset):
+            r_cut.addWidget(wd)
+        r_join = QHBoxLayout()  # Nối / hoà hình
+        for wd in (QLabel("Nối loop"), self.bulk_loop, QLabel("Sang clip"), self.bulk_next, x_apply, x_clear,
+                   preview_btn, self.stretch_box):
+            r_join.addWidget(wd)
+        for row in (r_loop, r_cut, r_join):
+            gl.addWidget(flow_row(row))  # tự xuống dòng khi khung hẹp → nút không bị cắt chữ
+        self.list.itemSelectionChanged.connect(self._sync_sel_bar)
 
         self.count_label = QLabel("0 clip")
         self.count_label.setObjectName("chip")
@@ -469,22 +461,96 @@ class VideoTab(QWidget):
         self.status.setObjectName("muted")
         # mẹo dùng bảng: chú thích khi rê chuột vào bảng (trước đây là một dòng chữ riêng dưới bảng)
         self.list.setToolTip("Kéo dòng để đổi thứ tự · Bấm đúp tên file để mở xem · Bấm đúp ô số để sửa · "
-                             "Chuột phải mở menu · Ctrl+A chọn hết")
+                             "Bấm 📌 / ★ trên dòng để ghim / đánh dấu clip mở đầu · Chuột phải mở menu · Ctrl+A chọn hết")
 
-        # Khu vực xem trước thứ tự phát có thể thu gọn/mở rộng
+        # ----- dòng trạng thái một dòng: Sẵn sàng / lỗi + Xem thứ tự · Trộn lại · Thêm vào hàng đợi -----
+        self._ready_html = ""
+        self._ready_line = ""
+        self._problem = ""
+        self.status_line = QFrame()
+        self.status_line.setObjectName("statusLine")
+        sl = QHBoxLayout(self.status_line)
+        sl.setContentsMargins(10, 3, 4, 3)
+        sl.setSpacing(6)
+        self.status_icon = QLabel()  # ✓ sẵn sàng / ⓘ cần làm gì đó (vẽ bằng icon: chữ ✓ không phải phông nào cũng có)
+        self.status_icon.setFixedSize(16, 16)
+        sl.addWidget(self.status_icon)
+        self.status_text = w.ElidedLabel("")
+        self.status_text.setTextFormat(Qt.TextFormat.PlainText)
+        sl.addWidget(self.status_text, 1)
+        self.preview_toggle = QPushButton("Xem thứ tự")
+        self.preview_toggle.setObjectName("pill")
+        self.preview_toggle.setIcon(icons.icon("eye", 13))
+        self.preview_toggle.setIconSize(QSize(13, 13))
+        self.preview_toggle.setCheckable(True)
+        self.preview_toggle.setToolTip("Thứ tự sẽ xuất theo từng lượt, cảnh báo; khi trộn ngẫu nhiên: Xem đủ thứ tự, "
+                                       "Dùng thứ tự này. Đổi mẫu xếp bảng")
+        self.preview_toggle.toggled.connect(self._toggle_preview)
+        self.reshuffle_btn = QPushButton("Trộn lại")
+        self.reshuffle_btn.setObjectName("pill")
+        self.reshuffle_btn.setIcon(icons.icon("refresh", 13))
+        self.reshuffle_btn.setIconSize(QSize(13, 13))
+        self.reshuffle_btn.setToolTip("Ra thứ tự ngẫu nhiên khác (đổi số mầm)")
+        self.reshuffle_btn.clicked.connect(lambda: self.seed.setValue(random.randint(0, 999_999)))
+        self.reshuffle_btn.setVisible(False)
+        self.ready_add = w.ShrinkButton("Thêm vào hàng đợi")
+        self.ready_add.setObjectName("accentBtn")
+        self.ready_add.setIcon(icons.icon("plus", 13, "accent_text"))
+        self.ready_add.setIconSize(QSize(13, 13))
+        self.ready_add.setToolTip("Thêm video này vào hàng đợi xuất (trang Hàng đợi chạy lần lượt)")
+        self.ready_add.clicked.connect(self.queueAddRequested.emit)
+        for b in (self.preview_toggle, self.reshuffle_btn, self.ready_add):
+            sl.addWidget(b, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.ready, self.ready_text = self.status_line, self.status_text  # tên cũ (kiểm thử luồng, ảnh hướng dẫn)
+
+        # ----- khối chi tiết thứ tự (bấm "Xem thứ tự"): thứ tự trộn + lượt phát + Dùng thứ tự này / Đổi mẫu… -----
+        self.order_detail = QFrame()
+        self.order_detail.setObjectName("quickBar")
+        od = QVBoxLayout(self.order_detail)
+        od.setContentsMargins(theme.SP['md'], theme.SP['sm'], theme.SP['md'], theme.SP['sm'])
+        od.setSpacing(6)
+        self.shuffle_bar = QWidget()  # thứ tự trộn ngẫu nhiên (cùng số mầm luôn ra cùng thứ tự)
+        sbv = QHBoxLayout(self.shuffle_bar)
+        sbv.setContentsMargins(0, 0, 0, 0)
+        sbv.setSpacing(8)
+        sb_ic = QLabel()
+        icons.bind(sb_ic, "shuffle", 15, "accent_text")
+        sbv.addWidget(sb_ic, 0, Qt.AlignmentFlag.AlignTop)
+        self.shuffle_text = QLabel()
+        self.shuffle_text.setWordWrap(True)
+        sbv.addWidget(self.shuffle_text, 1)
+        self.shuffle_bar.setVisible(False)
+        self._shuffle_order: list[int] = []
+        od.addWidget(self.shuffle_bar)
         self.preview = QPlainTextEdit()
-        self.preview.setMinimumHeight(74)
-        self.preview.setMaximumHeight(130)
+        self.preview.setMinimumHeight(56)
+        self.preview.setMaximumHeight(84)
         self.preview.setReadOnly(True)
         self.preview.setMaximumBlockCount(500)
-        self.preview.setVisible(False)
-
-        self.preview_toggle = w.ShrinkButton("Chi tiết lượt phát")
-        self.preview_toggle.setObjectName("ghost")
-        self.preview_toggle.setIcon(icons.icon("eye", 14))
-        self.preview_toggle.setIconSize(QSize(14, 14))
-        self.preview_toggle.setCheckable(True)
-        self.preview_toggle.toggled.connect(self._toggle_preview)
+        od.addWidget(self.preview)
+        self.shuffle_more = QPushButton("Xem đủ thứ tự…")
+        self.shuffle_more.setObjectName("pill")
+        self.shuffle_more.setIcon(icons.icon("queue", 13))
+        self.shuffle_more.setToolTip("Mở cửa sổ riêng: mỗi clip một dòng — số thứ tự, tên, số lần, bắt đầu ở phút nào")
+        self.shuffle_more.clicked.connect(self.shuffleDetailsRequested.emit)
+        self.shuffle_keep = QPushButton("Dùng thứ tự này")
+        self.shuffle_keep.setObjectName("accentBtn")
+        self.shuffle_keep.setToolTip("Chép thứ tự đang thấy vào bảng (chuyển sang Theo thứ tự trong bảng) để sửa tay "
+                                     "tiếp. Ctrl+Z để quay lại.")
+        self.shuffle_keep.clicked.connect(lambda: self._freeze_order())
+        self.template_btn = QPushButton("Đổi mẫu…")
+        self.template_btn.setObjectName("pill")
+        self.template_btn.setToolTip("Thư viện mẫu: chọn mẫu xếp khác cho bảng này")
+        self.template_btn.clicked.connect(self._open_library)
+        od_row = QHBoxLayout()
+        od_row.setSpacing(6)
+        for b in (self.shuffle_more, self.shuffle_keep):
+            b.setVisible(False)
+            od_row.addWidget(b)
+        od_row.addStretch(1)
+        od_row.addWidget(self.template_btn)
+        od.addLayout(od_row)
+        self.order_detail.setVisible(False)
 
         left = QWidget()
         lv = QVBoxLayout(left)
@@ -546,71 +612,8 @@ class VideoTab(QWidget):
         sg.addWidget(sg_close)
         self.suggest.setVisible(False)
         lv.addWidget(self.suggest)
-        # dải "Sẵn sàng": tóm tắt video sẽ xuất (tập, tình huống, độ dài, intro / outro, nhạc, tiếng gốc, tên file)
-        # + Thêm vào hàng đợi ngay tại đây — không phải đi qua trang Nhạc, trang Xuất cho mỗi tập
-        self.ready = QFrame()
-        self.ready.setObjectName("readyBar")
-        rb = QHBoxLayout(self.ready)
-        rb.setContentsMargins(12, 8, 8, 8)
-        rb.setSpacing(8)
-        rb_ic = QLabel()
-        icons.bind(rb_ic, "check", 15, "success_text")
-        rb.addWidget(rb_ic, 0, Qt.AlignmentFlag.AlignTop)
-        self.ready_text = QLabel()
-        self.ready_text.setWordWrap(True)
-        rb.addWidget(self.ready_text, 1)
-        rb_tpl = QPushButton("Đổi mẫu…")
-        rb_tpl.setObjectName("pill")
-        rb_tpl.setToolTip("Thư viện mẫu: chọn mẫu khác cho bảng này")
-        rb_tpl.clicked.connect(self._open_library)
-        rb_audio = QPushButton("Âm thanh")
-        rb_audio.setObjectName("pill")
-        rb_audio.setIcon(icons.icon("volume", 13))
-        rb_audio.setIconSize(QSize(13, 13))
-        rb_audio.setToolTip("Bảng trộn âm: giữ / tắt tiếng gốc, nhạc to hay tiếng gốc to")
-        rb_audio.clicked.connect(self.mixerRequested.emit)
-        self.ready_add = QPushButton("Thêm vào hàng đợi")
-        self.ready_add.setObjectName("accentBtn")
-        self.ready_add.setIcon(icons.icon("plus", 13, "accent_text"))
-        self.ready_add.setIconSize(QSize(13, 13))
-        self.ready_add.clicked.connect(self.queueAddRequested.emit)
-        for b in (rb_tpl, rb_audio, self.ready_add):
-            rb.addWidget(b, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.ready.setVisible(False)
-        lv.addWidget(self.ready)
-        # trộn ngẫu nhiên: hiện thứ tự sẽ xuất ngay (cùng số mầm luôn ra cùng thứ tự) + Trộn lại / Dùng thứ tự này
-        self.shuffle_bar = QFrame()
-        self.shuffle_bar.setObjectName("suggestBar")
-        sb = QHBoxLayout(self.shuffle_bar)
-        sb.setContentsMargins(12, 8, 8, 8)
-        sb.setSpacing(8)
-        sb_ic = QLabel()
-        icons.bind(sb_ic, "shuffle", 15, "accent_text")
-        sb.addWidget(sb_ic, 0, Qt.AlignmentFlag.AlignTop)
-        self.shuffle_text = QLabel()
-        self.shuffle_text.setWordWrap(True)
-        sb.addWidget(self.shuffle_text, 1)
-        sb_again = QPushButton("Trộn lại")
-        sb_again.setObjectName("pill")
-        sb_again.setIcon(icons.icon("refresh", 13))
-        sb_again.setIconSize(QSize(13, 13))
-        sb_again.setToolTip("Ra thứ tự ngẫu nhiên khác (đổi số mầm)")
-        sb_again.clicked.connect(lambda: self.seed.setValue(random.randint(0, 999_999)))
-        sb_keep = QPushButton("Dùng thứ tự này")
-        sb_keep.setObjectName("accentBtn")
-        sb_keep.setToolTip("Chép thứ tự đang thấy vào bảng (chuyển sang Theo thứ tự trong bảng) để sửa tay tiếp. "
-                           "Ctrl+Z để quay lại.")
-        sb_keep.clicked.connect(lambda: self._freeze_order())
-        self.shuffle_more = QPushButton("Xem đủ thứ tự…")
-        self.shuffle_more.setObjectName("pill")
-        self.shuffle_more.setIcon(icons.icon("queue", 13))
-        self.shuffle_more.setToolTip("Mở cửa sổ riêng: mỗi clip một dòng — số thứ tự, tên, số lần, bắt đầu ở phút nào")
-        self.shuffle_more.clicked.connect(self.shuffleDetailsRequested.emit)
-        for b in (self.shuffle_more, sb_again, sb_keep):
-            sb.addWidget(b, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.shuffle_bar.setVisible(False)
-        self._shuffle_order: list[int] = []
-        lv.addWidget(self.shuffle_bar)
+        lv.addWidget(self.status_line)
+        lv.addWidget(self.order_detail)
         lv.addWidget(self._build_seam_bar())
         from .aspect_hint import AspectHintBar
         self.aspect_bar = AspectHintBar()
@@ -618,21 +621,9 @@ class VideoTab(QWidget):
         lv.addWidget(self.aspect_bar)
         self.list.setMinimumHeight(210)
         lv.addWidget(self.list, 1)
-        lv.addWidget(quick_bar)
-        self.next_btn = w.ShrinkButton("Tiếp theo: Chọn nhạc")
-        self.next_btn.setObjectName("nextStepBtn")
-        self.next_btn.setIcon(icons.icon("arrow_right", 14, "text_on_accent"))
-        self.next_btn.setIconSize(QSize(14, 14))
-        self.next_btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        self.next_btn.clicked.connect(lambda: self.nextStepRequested.emit())  # clicked(bool) → tín hiệu không đối số
-
-        foot = QHBoxLayout()
-        foot.setSpacing(8)
-        foot.addStretch(1)
-        foot.addWidget(self.preview_toggle)
-        foot.addWidget(self.next_btn)
-        lv.addLayout(foot)
-        lv.addWidget(self.preview)
+        lv.addWidget(self.sel_bar)
+        self._sync_sel_bar()
+        self._render_status()
 
         # ----- Khung cài đặt (inspector): cửa sổ chính đặt dưới trình phát, 4 thẻ -----
         # 1. Độ dài video
@@ -903,10 +894,23 @@ class VideoTab(QWidget):
         bar.update()
 
     def _toggle_preview(self, checked: bool) -> None:
-        self.preview.setVisible(checked)
-        self.preview_toggle.setText(
-            ("Ẩn chi tiết lượt phát" if checked else "Chi tiết lượt phát")
-        )
+        """Nút "Xem thứ tự" trên dòng trạng thái: mở / gập khối chi tiết thứ tự (lượt phát, thứ tự trộn, Đổi mẫu…)."""
+        if self.isVisible():
+            motion.slide_visible(self.order_detail, checked, 200)
+        else:
+            self.order_detail.setVisible(checked)
+        self.preview_toggle.setText("Ẩn thứ tự" if checked else "Xem thứ tự")
+
+    def _sync_sel_bar(self) -> None:
+        """Thanh "Dòng đã chọn": đầu thanh nói đang chọn mấy dòng; nút chỉ làm trên dòng chọn thì mờ khi chưa chọn,
+        chú thích nói lý do."""
+        n = len(self.list.selectedItems())
+        self.sel_label.setText(f"{n} dòng đã chọn" if n else "Bôi đen dòng để chỉnh nhiều dòng một lúc")
+        self.sel_label.setToolTip("Ctrl / Shift + bấm để chọn nhiều dòng · Ctrl+A chọn hết")
+        why = "\nChưa chọn dòng nào: bôi đen một hoặc nhiều dòng trong bảng trước (Ctrl / Shift + bấm, Ctrl+A chọn hết)."
+        for b, tip in self._sel_buttons:
+            b.setEnabled(n > 0)
+            b.setToolTip(tip if n else tip + why)
 
     def _quick_plays(self, val: str) -> None:
         self.bulk.setText(val)
@@ -1143,6 +1147,8 @@ class VideoTab(QWidget):
         if hasattr(self, "seam_bar"):
             self._mark_seams()
             self._seam_timer.start()  # clip lặp mới / đổi đoạn lấy: đo chỗ nối ở luồng nền
+        if hasattr(self, "sel_label"):  # thêm / xoá / hoàn tác dựng lại bảng khi đang chặn tín hiệu chọn dòng
+            self._sync_sel_bar()
 
     def _refresh_row(self, it: QTreeWidgetItem, ref: MediaInfo | None) -> None:
         self._refresh_row_inner(it, ref)
@@ -1219,7 +1225,7 @@ class VideoTab(QWidget):
         elif self.order.currentData() == "shuffle":
             self.status.setText(f"Đã ghim {names}: trộn ngẫu nhiên vẫn giữ đúng chỗ (kéo dòng để đổi vị trí).")
         else:
-            self.status.setText(f"Đã ghim {names} — có tác dụng khi Thứ tự clip = Ngẫu nhiên (thẻ Tuỳ chọn).")
+            self.status.setText(f"Đã ghim {names} — chỉ có tác dụng khi Thứ tự clip là Ngẫu nhiên (thẻ Độ dài).")
         self._emit(step=True)
 
     def _refresh_row_inner(self, it: QTreeWidgetItem, ref: MediaInfo | None) -> None:
@@ -1592,7 +1598,7 @@ class VideoTab(QWidget):
         for c in (COL_NEXTXF, COL_TRIM, COL_LOOPXF):
             lst.setColumnHidden(c, False)
         sizes = {c: max(lst.header().sectionSizeHint(c), lst.sizeHintForColumn(c) + 16) for c in shown}
-        free = lst.viewport().width() - sum(sizes.values())
+        free = lst.viewport().width() - sum(sizes.values()) - lst.columnWidth(COL_MARK)
         hide = []
         for c in (COL_NEXTXF, COL_TRIM, COL_LOOPXF):
             if free >= need:
@@ -1935,10 +1941,14 @@ class VideoTab(QWidget):
 
     # ---------- trộn ngẫu nhiên: xem trước thứ tự ----------
     def set_shuffle(self, html: str, order: list[int], more: str = "") -> None:
+        """Trộn ngẫu nhiên: thứ tự sẽ xuất nằm trong khối chi tiết (Xem thứ tự); dòng trạng thái có Trộn lại."""
         self.shuffle_text.setText(html)
         self._shuffle_order = order
         self.shuffle_more.setText(more or "Xem đủ thứ tự…")
-        self.shuffle_bar.setVisible(bool(html))
+        on = bool(html)
+        for wd in (self.shuffle_bar, self.shuffle_more, self.shuffle_keep, self.reshuffle_btn):
+            wd.setVisible(on)
+        self._render_status()
 
     def _freeze_order(self, order: list[int] | None = None) -> None:
         """Chép thứ tự trộn đang thấy vào bảng → Theo thứ tự trong bảng (sửa tay tiếp được, Ctrl+Z quay lại)."""
@@ -1954,10 +1964,42 @@ class VideoTab(QWidget):
         self._apply_arranged(new, infos, "Đã chép thứ tự trộn vào bảng")
 
     # ---------- dải Sẵn sàng + tự áp mẫu bảng ----------
-    def set_ready(self, html: str, add_text: str = "Thêm vào hàng đợi") -> None:
-        self.ready_text.setText(html)
+    def set_ready(self, html: str, add_text: str = "Thêm vào hàng đợi", line: str = "") -> None:
+        """Tóm tắt video sẽ xuất (cửa sổ chính tính) → dòng trạng thái "✓ Sẵn sàng · …" một dòng (dài thì cắt bằng …).
+        `line`: chữ gọn cho dòng (điều quan trọng trước); `html`: đầy đủ, hiện khi rê chuột. Rỗng = chưa tính xong."""
+        self._ready_html = html
+        self._ready_line = line
+        if html:
+            self._problem = ""
         self.ready_add.setText(add_text)
-        self.ready.setVisible(bool(html))
+        self._render_status()
+
+    def set_problem(self, text: str) -> None:
+        """Chưa xuất được (chưa có clip, chưa tick clip…): dòng trạng thái chuyển tông cảnh báo, nói việc cần làm."""
+        self._problem = text
+        self._render_status()
+
+    def _render_status(self) -> None:
+        tone, text, tip, ic = "", "", "", ""
+        if self._problem:
+            tone, text, ic = "warn", self._problem, "info"
+        elif self._ready_html:
+            tip = w.plain_text(self._ready_html)
+            text = " ".join((self._ready_line or tip).split())
+            text = re.sub(r"^Sẵn sàng\s*:\s*", "Sẵn sàng · ", text)
+            if not self.reshuffle_btn.isHidden():  # đang trộn ngẫu nhiên
+                text, n = re.subn(r"số mầm (\d+)", r"Ngẫu nhiên (mầm \1)", text)
+                if not n:
+                    text += " · Ngẫu nhiên"
+            tone, ic = "ok", "check"
+        self.status_text.set_full_text(text, tip if tip and tip != text else "")
+        self.status_icon.setVisible(bool(ic))
+        if ic and self.status_icon.property("ic") != (ic, tone):
+            self.status_icon.setProperty("ic", (ic, tone))
+            icons.bind(self.status_icon, ic, 14, "success_text" if tone == "ok" else "warn_text")
+        if self.status_line.property("tone") != tone:
+            theme.tag(self.status_line, tone=tone)
+            theme.tag(self.status_text, tone=tone)
 
     def _auto_table(self) -> bool:
         """Vừa thả file đánh số (33_4_LOOP A, 5_loopB…): tự áp mẫu bảng hợp nhất (mẫu dùng lần trước nếu khớp) —
@@ -2169,8 +2211,7 @@ class VideoTab(QWidget):
         # cột Nhạc: chỉ khi video có nhạc nền (Chỉ video / chỉ tiếng gốc thì không có gì để bật tắt)
         # nhạc chạy từ clip nào: một dòng trên dòng thời gian (cột Nhạc từng clip của 1.9.6 đã bỏ)
         self.list.setColumnHidden(COL_MUSIC, True)
-        for b in self.stretch_buttons:
-            b.setVisible(stretch_on)
+        self.stretch_box.setVisible(stretch_on)
         self.stretch_hint.setVisible(stretch_on)
 
         # Ẩn/hiện các dòng trong thẻ Độ dài theo ngữ cảnh
@@ -2189,7 +2230,12 @@ class VideoTab(QWidget):
         # Chỉ hiện Số mầm khi chọn thứ tự ngẫu nhiên hoặc có clip đặt số lần phát ngẫu nhiên
         has_rand_plays = any(it.data(0, w.ROLE_DATA) and it.data(0, w.ROLE_DATA).plays_mode == "random"
                              for it in self.list.items())
-        need_seed = self.order.currentData() == "shuffle" or has_rand_plays
+        shuffle = self.order.currentData() == "shuffle"
+        need_seed = shuffle or has_rand_plays
+        # ghim khi đang Theo thứ tự trong bảng vẫn bật được; chú thích nói rõ khi nào có tác dụng
+        tip = PIN_TIP + ("" if shuffle else PIN_ONLY_SHUFFLE)
+        if self._pin_mark.tip != tip:
+            self._pin_mark.tip = tip
         self.lbl_seed.setVisible(need_seed)
         self.seed_wrap.setVisible(need_seed)
 

@@ -120,11 +120,15 @@ pump(2)
 check("báo đã tự áp mẫu", vt.suggest.isVisible() and "Đã tự áp mẫu" in vt.suggest_text.text(), vt.suggest_text.text())
 # xếp theo mẫu nhưng không tự chọn: người dùng bấm "Chọn tất cả" rồi mới có gì để xuất
 check("tự áp mẫu: chưa dòng nào được chọn", not any(c.enabled for c in vt.collect().clips))
-check("chưa chọn: chưa hiện dải Sẵn sàng", not wait_for(lambda: vt.ready.isVisible(), 1.5))
+# dòng trạng thái luôn hiện: chưa tick dòng nào thì tông cảnh báo, nói việc cần làm (không phải "Sẵn sàng")
+check("chưa chọn: dòng trạng thái báo cần tick, chưa Sẵn sàng",
+      wait_for(lambda: vt.status_line.property("tone") == "warn", 3)
+      and "Sẵn sàng" not in vt.status_text.full_text(), vt.status_text.full_text())
 vt.toolbar.check_all.click()
 check("bấm Chọn tất cả → mọi dòng được chọn", all(c.enabled for c in vt.collect().clips))
-check("dải Sẵn sàng hiện + tên Tập 36", wait_for(lambda: vt.ready.isVisible() and "Tập 36" in vt.ready_text.text(), 8),
-      vt.ready_text.text())
+check("dòng trạng thái Sẵn sàng + tên Tập 36", wait_for(lambda: vt.status_line.property("tone") == "ok"
+                                                     and "Tập 36" in vt.status_text.full_text(), 8),
+      vt.status_text.full_text())
 win.go_to(0)
 pump(0.5)
 win.grab().save(os.path.join(scratch, "s_ready.png"))

@@ -416,6 +416,11 @@ QFrame#suggestBar {{ background: {rgba(t['accent'], 0.14)}; border: 1px solid {r
 QFrame#readyBar {{ background: {rgba(t['success'], 0.10)}; border: 1px solid {rgba(t['success'], 0.45)};
                   border-radius: {R['md']}px; }}
 QFrame#readyBar QLabel {{ background: transparent; color: {t['text']}; }}
+QFrame#statusLine {{ background: {t['panel']}; border: 1px solid {t['line_subtle']}; border-radius: {R['md']}px; }}
+QFrame#statusLine[tone="ok"] {{ background: {rgba(t['success'], 0.10)}; border-color: {rgba(t['success'], 0.45)}; }}
+QFrame#statusLine[tone="warn"] {{ background: {rgba(t['warn'], 0.14)}; border-color: {rgba(t['warn'], 0.55)}; }}
+QFrame#statusLine QLabel {{ background: transparent; color: {t['text']}; }}
+QFrame#statusLine QLabel[tone="warn"] {{ color: {t['warn_text']}; font-weight: 600; }}
 QFrame#warnBar {{ background: {rgba(t['warn'], 0.14)}; border: none; border-bottom: 1px solid {rgba(t['warn'], 0.55)}; }}
 QFrame#warnBar QLabel {{ background: transparent; color: {t['text']}; }}
 QLabel#toastDot {{ background: transparent; font-size: {f['subtitle']}; color: {t['accent_text']}; }}

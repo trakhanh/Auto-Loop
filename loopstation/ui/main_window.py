@@ -1658,6 +1658,7 @@ class MainWindow(QMainWindow):
         except Exception as e:  # noqa: BLE001
             self.export_tab.set_can_export(False)
             self._set_chips(error=f"Lỗi: {e}")
+            self.video_tab.set_problem(f"Lỗi: {e}")
             return
         if getattr(self, "_music_migrate", False) and tl.ok:
             self._music_migrate = False
@@ -1679,6 +1680,7 @@ class MainWindow(QMainWindow):
             self.export_tab.set_empty("video")
             self._set_chips(error="Chưa có clip", neutral=True)
             self.video_tab.set_preview("Kéo thả video, ảnh hoặc thư mục vào bảng phía trên để bắt đầu.")
+            self.video_tab.set_problem("Chưa có clip — kéo thả video, ảnh hoặc thư mục vào bảng, hoặc bấm Thêm file")
             self.music_tab.set_schedule([], track_paths, 0, "Kiểu “Chỉ video”: trang Nhạc đã được bỏ qua."
                                         if self.mode == "video_only" else
                                         "Thêm clip ở trang Video trước — nhạc sẽ tự lặp theo độ dài video.")
@@ -1688,6 +1690,7 @@ class MainWindow(QMainWindow):
             self.export_tab.set_can_export(False)
             self._set_chips(error=" · ".join(tl.errors))
             self.video_tab.set_preview("\n".join(tl.errors + tl.warnings))
+            self.video_tab.set_problem(" · ".join(tl.errors))
             self.music_tab.set_schedule([], track_paths, 0, "Chưa tính được lịch phát: " + " ".join(tl.errors))
             self.export_tab.set_summary("<span style='color:" + theme.T["danger_text"] + "'>" + "<br>".join(tl.errors) + "</span>")
             return
@@ -3087,8 +3090,12 @@ class MainWindow(QMainWindow):
         where = "" if proj.export.output_dir else \
             f" <span style='color:{theme.css_color('warn_text')}'>· chưa chọn thư mục lưu (trang Xuất)</span>"
         item = self._editing_item
+        # dòng trạng thái: điều quan trọng nhất trước (độ dài, số dòng, trộn) — đầy đủ nằm trong chú thích
+        line = f"Sẵn sàng · {rq.fmt_len(tl.total)} · {rq.describe(proj, 'video')} → {name}.mp4" + (
+            "" if proj.export.output_dir else " · chưa chọn thư mục lưu (trang Xuất)")
         self.video_tab.set_ready(f"<b>Sẵn sàng:</b> {html.escape(' · '.join(bits))} → <b>{html.escape(name)}.mp4</b>"
-                                 + where, f"Cập nhật “{Path(item.output).stem}”" if item else "Thêm vào hàng đợi")
+                                 + where, f"Cập nhật “{Path(item.output).stem}”" if item else "Thêm vào hàng đợi",
+                                 line=line)
         names = [Path(tl.clip_infos[k].path).stem for k in heard if k in tl.clip_infos]
         self.music_tab.mixer.set_sources(list(dict.fromkeys(names)), len({c.path for c in v.clips if c.enabled}))
 

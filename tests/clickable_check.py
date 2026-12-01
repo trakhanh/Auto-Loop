@@ -129,7 +129,6 @@ from loopstation.ui.video_tab import set_combo  # noqa: E402
 vt = win.video_tab
 win.go_to(0)
 set_combo(vt.length_mode, "target")
-vt.more_tools.setChecked(True)
 for k in range(vt.right_tabs.count()):
     vt.right_tabs.setCurrentIndex(k)
     wait(0.4)

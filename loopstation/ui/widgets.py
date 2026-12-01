@@ -9,13 +9,15 @@ from pathlib import Path
 
 import hashlib
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from typing import Callable
 
 from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPoint, QPropertyAnimation, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (QFontMetrics, QColor, QFont, QIcon, QImage, QImageReader, QKeyEvent, QKeySequence, QPainter,
                            QPainterPath, QPen, QPixmap, QRegularExpressionValidator, QShortcut)
 from PySide6.QtWidgets import (
     QApplication, QAbstractScrollArea, QAbstractSlider, QAbstractSpinBox, QComboBox, QFrame, QGraphicsOpacityEffect,
-    QLayout, QMenu, QMessageBox, QScrollArea, QScrollBar, QSizePolicy, QStackedWidget,
+    QHeaderView, QLayout, QMenu, QMessageBox, QScrollArea, QScrollBar, QSizePolicy, QStackedWidget,
     QAbstractItemView, QCheckBox, QFileDialog, QHBoxLayout, QLineEdit, QPushButton,
     QDoubleSpinBox, QLabel, QSpinBox, QStyle, QStyledItemDelegate, QStyleOptionButton, QStylePainter, QTreeWidget, QTreeWidgetItem, QWidget,
 )
@@ -223,6 +225,71 @@ class TwoLineNameDelegate(QStyledItemDelegate):
 class NoEditDelegate(QStyledItemDelegate):
     def createEditor(self, parent, option, index):  # noqa: N802
         return None
+
+
+@dataclass
+class Mark:
+    """Một biểu tượng bấm được trên từng dòng của bảng (ghim, clip mở đầu…): bật vẽ màu nhấn, tắt vẽ mờ."""
+    key: str
+    icon: str
+    tip: str  # đổi được lúc chạy (vd chú thích ghim theo Thứ tự clip): đọc lại mỗi lần rê chuột
+    is_on: Callable[[QTreeWidgetItem], bool]
+    toggle: Callable[[QTreeWidgetItem], None]
+
+
+MARK_ICON = 15  # cỡ biểu tượng (px, trước khi nhân theo cỡ chữ)
+MARK_SLOT = 24  # bề ngang mỗi ô biểu tượng
+
+
+class MarkDelegate(QStyledItemDelegate):
+    """Vẽ các biểu tượng `Mark` trong một cột, chia đều bề ngang ô (mỗi biểu tượng một phần bằng nhau = vùng bấm).
+    Bấm do `MediaList` xử lý (trước khi chọn dòng / kéo); chú thích theo biểu tượng dưới chuột."""
+
+    def __init__(self, view: "MediaList"):
+        super().__init__(view)
+        self.view = view
+
+    def createEditor(self, parent, option, index):  # noqa: N802
+        return None
+
+    def paint(self, painter, option, index):
+        from PySide6.QtWidgets import QStyleOptionViewItem
+        o = QStyleOptionViewItem(option)
+        self.initStyleOption(o, index)
+        o.text = ""
+        o.icon = QIcon()
+        style = o.widget.style() if o.widget else QApplication.style()
+        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, o, painter, o.widget)
+        marks = self.view.marks()
+        item = self.view.itemFromIndex(index)
+        if not marks or item is None:
+            return
+        sz = theme.px(MARK_ICON)
+        painter.save()
+        for k, m in enumerate(marks):
+            slot = self.view.mark_rect(option.rect, k)
+            on = bool(m.is_on(item))
+            pm = icons.pixmap(m.icon, sz, "accent_text" if on else "text_muted")
+            painter.setOpacity(1.0 if on else 0.42)
+            painter.drawPixmap(slot.left() + (slot.width() - sz) // 2, slot.top() + (slot.height() - sz) // 2, pm)
+        painter.restore()
+
+    def sizeHint(self, option, index):  # noqa: N802
+        hint = super().sizeHint(option, index)
+        return QSize(len(self.view.marks()) * theme.px(MARK_SLOT) + 8, hint.height())
+
+    def helpEvent(self, event, view, option, index):  # noqa: N802
+        from PySide6.QtWidgets import QToolTip
+        if event is None or event.type() != QEvent.Type.ToolTip:
+            return super().helpEvent(event, view, option, index)
+        hit = self.view.mark_at(event.pos())
+        if hit is None:
+            QToolTip.hideText()
+            return True
+        item, m = hit
+        state = "Đang bật — bấm để tắt" if m.is_on(item) else "Bấm để bật"
+        QToolTip.showText(event.globalPos(), f"{m.tip}\n{state}", view)
+        return True
 
 
 class SpinDelegate(QStyledItemDelegate):
@@ -631,8 +698,64 @@ class MediaList(QTreeWidget):
         # True trong lúc báo `changed` của một thao tác trọn vẹn (xoá, đổi thứ tự, bật / tắt hàng loạt…) —
         # bảng clip ghi ngay một bước Hoàn tác, không gộp với thao tác kế tiếp. Sửa chữ trong ô thì False.
         self.discrete = False
+        self._marks: list[Mark] = []
+        self._marks_col = -1
+        self._mark_pressed = False
         self.itemChanged.connect(lambda *_: self._on_item_changed())
         self.itemDoubleClicked.connect(self._on_double_click)
+
+    # ----- biểu tượng bấm được trên dòng (ghim, clip mở đầu…) -----
+    def set_marks(self, col: int, marks: list[Mark]) -> None:
+        """Cột `col` vẽ các biểu tượng `marks` (bật = màu nhấn, tắt = mờ); bấm trúng biểu tượng gọi `toggle(item)`."""
+        self._marks, self._marks_col = list(marks), col
+        self.setItemDelegateForColumn(col, MarkDelegate(self))
+        hdr = self.header()
+        hdr.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)
+        self._size_marks()
+        theme.on_change(self, lambda wd: wd._size_marks())  # cỡ chữ đổi: cột rộng theo
+
+    def _size_marks(self) -> None:
+        if self._marks_col >= 0:
+            self.setColumnWidth(self._marks_col, max(self.header().minimumSectionSize(),
+                                                     len(self._marks) * theme.px(MARK_SLOT) + 8))
+
+    def marks(self) -> list[Mark]:
+        return self._marks
+
+    def mark_rect(self, cell: QRect, k: int) -> QRect:
+        """Vùng của biểu tượng thứ k trong ô: bề ngang ô chia đều cho các biểu tượng."""
+        n = max(1, len(self._marks))
+        left = cell.left() + cell.width() * k // n
+        right = cell.left() + cell.width() * (k + 1) // n
+        return QRect(left, cell.top(), right - left, cell.height())
+
+    def mark_at(self, pos: QPoint):
+        """(dòng, Mark) dưới điểm `pos` (toạ độ viewport), hoặc None."""
+        if not self._marks:
+            return None
+        index = self.indexAt(pos)
+        if not index.isValid() or index.column() != self._marks_col:
+            return None
+        item = self.itemFromIndex(index)
+        cell = self.visualRect(index)
+        for k, m in enumerate(self._marks):
+            if self.mark_rect(cell, k).contains(pos):
+                return item, m
+        return None
+
+    def _click_mark(self, e) -> bool:
+        if e.button() != Qt.MouseButton.LeftButton or e.modifiers() & (Qt.KeyboardModifier.ControlModifier
+                                                                       | Qt.KeyboardModifier.ShiftModifier):
+            return False  # Ctrl / Shift + bấm: vẫn là chọn dòng như thường
+        hit = self.mark_at(e.position().toPoint())
+        if hit is None:
+            return False
+        item, m = hit
+        self._mark_pressed = True
+        m.toggle(item)
+        self.viewport().update()
+        e.accept()
+        return True
 
     def _on_item_changed(self) -> None:
         self._update_cursor()
@@ -797,7 +920,21 @@ class MediaList(QTreeWidget):
         if self.topLevelItemCount() == 0 and e.button() == Qt.MouseButton.LeftButton:
             self.emptyClicked.emit()
             return
+        if self._click_mark(e):  # bấm biểu tượng: bật / tắt, không đổi dòng chọn, không bắt đầu kéo
+            return
         super().mousePressEvent(e)
+
+    def mouseReleaseEvent(self, e) -> None:  # noqa: N802
+        if self._mark_pressed:  # nhả chuột sau khi bấm biểu tượng: không để bảng hiểu thành bấm chọn / sửa ô
+            self._mark_pressed = False
+            e.accept()
+            return
+        super().mouseReleaseEvent(e)
+
+    def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802
+        if self._click_mark(e):  # bấm nhanh hai lần = bật rồi tắt (như hai lần bấm), không mở file
+            return
+        super().mouseDoubleClickEvent(e)
 
     def contextMenuEvent(self, e) -> None:  # noqa: N802
         item = self.itemAt(e.pos())
