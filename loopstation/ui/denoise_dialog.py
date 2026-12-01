@@ -87,7 +87,7 @@ class DenoiseDialog(QDialog):
         ic = QLabel()
         icons.bind(ic, "waves", 28, "accent_text")
         ic.setFixedSize(28, 28)
-        title = QLabel("Lọc tạp âm file — gió, ù nền, tiếng xì")
+        title = QLabel("Lọc tạp âm file — tạo bản đã lọc cạnh file gốc")
         title.setObjectName("updateTitle")
         head.addWidget(ic)
         head.addWidget(title, 1)

@@ -1372,7 +1372,8 @@ class DownloadPage(QWidget):
         row = self._row(e)
         if row is None:
             return
-        self._update_section_btn()
+        if row.isSelected():  # chỉ dòng đang bôi đen mới đổi được trạng thái nút (tránh quét mỗi nhịp tiến độ)
+            self._update_section_btn()
         self._updating_tree = True
         if not e.unread:
             row.setCheckState(0, Qt.CheckState.Checked if e.checked else Qt.CheckState.Unchecked)
@@ -1881,7 +1882,6 @@ class DownloadPage(QWidget):
     def _changed(self) -> None:
         self.counterChanged.emit(self.queue.counter_text())
         self._update_counts()
-        self._update_section_btn()
         self.save()
 
     def _side_need(self) -> int:

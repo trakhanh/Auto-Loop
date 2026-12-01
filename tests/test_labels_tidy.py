@@ -91,6 +91,8 @@ def test_denoise_dialog_title(win, tmp_path):
     from loopstation.ui.denoise_dialog import DenoiseDialog
     d = DenoiseDialog(QSettings(str(tmp_path / "d.ini"), QSettings.Format.IniFormat))
     assert "Lọc tạp âm file" in d.windowTitle()
+    from PySide6.QtWidgets import QLabel
+    assert any("cạnh file gốc" in l.text() and "Lọc tạp âm file" in l.text() for l in d.findChildren(QLabel))
     d.close()
 
 
