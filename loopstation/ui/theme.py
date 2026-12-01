@@ -732,7 +732,7 @@ QHeaderView::section:hover {{ color: {t['text']}; }}
 QTextBrowser {{ background: {t['panel']}; border: none; border-radius: {R['lg']}px; padding: 12px 18px; }}
 QPlainTextEdit {{ background: {t['field']}; border: 1px solid {t['line']}; border-radius: {R['lg']}px;
     padding: 8px; font-family: Consolas, 'Cascadia Mono', monospace; font-size: {f['small']}; color: {t['text_2']}; }}
-QPlainTextEdit#linkBox {{ font-family: 'Segoe UI'; font-size: {f['body']}; color: {t['text']}; padding: 10px; }}
+QPlainTextEdit#linkBox, QPlainTextEdit#noteBox {{ font-family: 'Segoe UI'; font-size: {f['body']}; color: {t['text']}; padding: 10px; }}
 QWidget#segTrack {{ background: {t['field']}; border: 1px solid {t['line']}; border-radius: {R['lg']}px; }}
 QPushButton[seg="true"] {{ background: transparent; border: none; border-radius: {R['md']}px; padding: 5px 10px;
     color: {t['text_2']}; font-weight: 600; }}

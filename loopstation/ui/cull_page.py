@@ -5,30 +5,38 @@ anh Khánh (lưới khi cảnh > 2 bản, 1-vs-1 khi còn 2, cùng phím 1–9 /
 - Space phát / dừng cả hai bên cùng lúc; phím không chạy khi đang gõ chữ;
 - trước khi chuyển file vào rác: dừng trình phát đang giữ file, nhả nguồn, chờ ~100 ms (Windows khoá file đang mở);
 - hoàn tác lỗi thì báo tên file; nhớ tiến độ (.ktls_cull.json); danh sách cảnh có "Thiếu" / "Đã loại hết";
-- file không có số cảnh: báo số lượng + "Sang Đổi tên để đánh số"; cài đặt hiện ngay trên trang (QSettings cull/*).
+- file không có số cảnh: báo số lượng + "Sang Đổi tên để đánh số"; cài đặt hiện ngay trên trang (QSettings cull/*);
+- thẻ "Xem lại" (cull_review.py) dùng chung thùng rác + ngăn hoàn tác, tự làm mới mỗi lần mở thẻ; "Xuất báo cáo"
+  (culling_report.txt) và "Chép file đã giữ…" (chép, không chuyển) dùng chung cho hai thẻ.
 
 Xem docs/superpowers/specs/2026-12-02-loc-hinh-doi-ten-design.md mục 3, 4, 6. Lõi ở core/scenes.py + core/culling.py; phần
 media (ô lưới, cặp 1-vs-1, ảnh bìa) ở cull_media.py."""
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QEventLoop, QFile, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QKeySequence
 from PySide6.QtWidgets import (
     QAbstractItemView, QAbstractSpinBox, QApplication, QComboBox, QFrame, QGridLayout, QGroupBox, QHBoxLayout,
-    QHeaderView, QLabel, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSpinBox,
-    QStackedWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QHeaderView, QLabel, QMessageBox, QPlainTextEdit, QProgressBar, QProgressDialog, QPushButton, QScrollArea,
+    QSpinBox, QStackedWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from ..core import culling, scenes
 from . import icons, theme
 from . import widgets as w
 from .cull_media import SPEEDS, GridTile, KeyButton, PairView, PosterLoader, fmt_mb
+from .cull_review import ReviewView
 from .download_page import Segmented
 from .preview_player import is_typing
 
-TABS = (("cull", "Lọc"),)  # thẻ "Xem lại" thêm sau (Task 6): thanh thẻ tự hiện khi có từ hai thẻ
+TABS = (("cull", "Lọc"), ("review", "Xem lại"))  # thanh thẻ tự hiện khi có từ hai thẻ
+TAB_TIPS = {"cull": "Lọc theo cảnh: lưới / 1-vs-1, giữ bản đẹp, loại bản xấu",
+            "review": "Xem lại mọi file còn trong thư mục, ghi chú từng file, chuyển file xấu vào rác — hoàn tác chung "
+                      "với thẻ Lọc"}
+TAB_NAMES = dict(TABS)
 GRID_MAX = ((0, "Tất cả"), (2, "2"), (3, "3"), (4, "4"), (6, "6"), (8, "8"), (9, "9"))
 GRID_PLAY = (("hover", "Rê chuột mới phát"), ("all", "Phát tất cả"))
 GRID_PLAY_TIPS = {"hover": "Video trong lưới chỉ phát khi đưa chuột vào ô (nhẹ máy)",
@@ -94,6 +102,7 @@ class CullPage(QWidget):
         self._loading = True
         self._filtering = False
         self._stale = False
+        self._review_focus: Path | None = None  # file thẻ Xem lại cần tới sau lần quét kế tiếp (vd vừa hoàn tác)
         self.loader = PosterLoader(self)
         self._script_timer = QTimer(self)
         self._script_timer.setSingleShot(True)
@@ -115,9 +124,9 @@ class CullPage(QWidget):
 
         top = QHBoxLayout()
         top.setSpacing(theme.SP['sm'])
-        self.tabs = Segmented(TABS, TABS[0][0])
+        self.tabs = Segmented(TABS, TABS[0][0], TAB_TIPS)
         self.tabs.setVisible(len(TABS) > 1)
-        self.tabs.currentIndexChanged.connect(lambda i: self.tab_stack.setCurrentIndex(i))
+        self.tabs.currentIndexChanged.connect(self._tab_changed)
         self.open_btn = QPushButton("Mở thư mục…")
         theme.tag(self.open_btn, variant="tonal")
         self.open_btn.setIcon(icons.icon("folder", 15, "accent_text"))
@@ -145,8 +154,12 @@ class CullPage(QWidget):
         top.addWidget(self.tabs)
         top.addWidget(self.open_btn)
         top.addWidget(self.folder_label, 1)
-        self.tool_row = QHBoxLayout()  # chỗ cho nút Xuất báo cáo / Chép file đã giữ (thẻ Xem lại)
+        self.tool_row = QHBoxLayout()  # Xuất báo cáo / Chép file đã giữ — dùng chung hai thẻ
         self.tool_row.setSpacing(theme.SP['xs'])
+        self.report_btn = self._report_button("ghost")
+        self.export_btn = self._export_button("ghost")
+        self.tool_row.addWidget(self.report_btn)
+        self.tool_row.addWidget(self.export_btn)
         top.addLayout(self.tool_row)
         top.addWidget(self.explorer_btn)
         top.addWidget(self.rename_btn)
@@ -155,6 +168,8 @@ class CullPage(QWidget):
 
         self.tab_stack = QStackedWidget()
         self.tab_stack.addWidget(self._build_cull_tab())
+        self.review = ReviewView(self)  # thứ tự = TABS
+        self.tab_stack.addWidget(self.review)
         lay.addWidget(self.tab_stack, 1)
 
         foot = QHBoxLayout()
@@ -169,6 +184,24 @@ class CullPage(QWidget):
         foot.addWidget(self.progress_label)
         foot.addWidget(self.progress_bar, 1)
         lay.addLayout(foot)
+
+    def _report_button(self, variant: str) -> QPushButton:
+        b = QPushButton("Xuất báo cáo")
+        theme.tag(b, variant=variant)
+        b.setIcon(icons.icon("file_text", 15, "accent_text" if variant == "tonal" else "text_2"))
+        b.setToolTip(f"Ghi {culling.REPORT_FILE} vào thư mục đang lọc: file giữ lại, file đã loại, cảnh thiếu "
+                     "(ghi đè bản cũ, giống ChonHinh)")
+        b.clicked.connect(self.export_report)
+        return b
+
+    def _export_button(self, variant: str) -> QPushButton:
+        b = QPushButton("Chép file đã giữ…")
+        theme.tag(b, variant=variant)
+        b.setIcon(icons.icon("copy", 15))
+        b.setToolTip("Chép (không chuyển) mọi ảnh / video còn trong thư mục sang thư mục khác. File gốc ở nguyên chỗ; "
+                     "trùng tên thì thêm _1, _2")
+        b.clicked.connect(self._pick_export)
+        return b
 
     def _build_cull_tab(self) -> QWidget:
         tab = QWidget()
@@ -364,8 +397,10 @@ class CullPage(QWidget):
         self.done_gone.setTextFormat(Qt.TextFormat.PlainText)
         self.done_gone.setAlignment(Qt.AlignmentFlag.AlignCenter)
         theme.tag(self.done_gone, tone="warn")
-        self.done_actions = QHBoxLayout()  # Task 6 thêm Xuất báo cáo / Chép file đã giữ vào hàng này
+        self.done_actions = QHBoxLayout()
         self.done_actions.setSpacing(theme.SP['sm'])
+        self.done_report_btn = self._report_button("tonal")
+        self.done_export_btn = self._export_button("ghost")
         self.done_rename_btn = QPushButton("Sang Đổi tên")
         theme.tag(self.done_rename_btn, variant="primary")
         self.done_rename_btn.setIcon(icons.icon("rename", 15, "white"))
@@ -378,7 +413,9 @@ class CullPage(QWidget):
         self.done_restart_btn.setToolTip("Quên các cảnh đã Giữ cả hai / Bỏ qua để lọc lại từ cảnh 1. Không đụng file")
         self.done_restart_btn.clicked.connect(self.restart_progress)
         self.done_actions.addStretch(1)
+        self.done_actions.addWidget(self.done_report_btn)
         self.done_actions.addWidget(self.done_rename_btn)
+        self.done_actions.addWidget(self.done_export_btn)
         self.done_actions.addWidget(self.done_restart_btn)
         self.done_actions.addStretch(1)
         for x in (ic, self.done_title, self.done_report, self.done_missing, self.done_gone):
@@ -484,12 +521,12 @@ class CullPage(QWidget):
         self.speed_box = QComboBox()
         for sp in SPEEDS:
             self.speed_box.addItem(_speed_label(sp), sp)
-        self.speed_box.setToolTip("Tốc độ phát video khi lọc (lưới và 1-vs-1)")
+        self.speed_box.setToolTip("Tốc độ phát video khi lọc (lưới, 1-vs-1 và Xem lại)")
         self.speed_box.currentIndexChanged.connect(self._speed_changed)
         sv1.addWidget(self.speed_box)
         self._label(sv2, "Âm thanh", gap=False)
-        self.sound_box = Segmented(SOUND, "off", {"off": "Video lọc không có tiếng (M để bật)",
-                                                  "on": "Video lọc có tiếng"})
+        self.sound_box = Segmented(SOUND, "off", {"off": "Video lọc / xem lại không có tiếng (M để bật)",
+                                                  "on": "Video lọc / xem lại có tiếng"})
         self.sound_box.currentIndexChanged.connect(self._sound_changed)
         sv2.addWidget(self.sound_box)
         srow.addLayout(sv1, 1)
@@ -526,7 +563,8 @@ class CullPage(QWidget):
         self.sound_box.setCurrentIndex(max(0, self.sound_box.findData(snd)))
 
     def save(self) -> None:
-        """Cửa sổ chính gọi khi đóng app: kịch bản đang gõ dở (chưa hết 250 ms) cũng được nhớ."""
+        """Cửa sổ chính gọi khi đóng app: kịch bản / ghi chú đang gõ dở cũng được nhớ."""
+        self.review.save_note(quiet=True)
         if self._script_timer.isActive():
             self._script_timer.stop()
             self._apply_script()
@@ -626,6 +664,28 @@ class CullPage(QWidget):
     def tab(self) -> str:
         return self.tabs.currentData() or TABS[0][0]
 
+    def set_tab(self, key: str) -> None:
+        i = self.tabs.findData(key)
+        if i >= 0:
+            self.tabs.setCurrentIndex(i)  # Segmented báo đổi → _tab_changed
+
+    def _tab_changed(self, _i: int = 0) -> None:
+        """Đổi thẻ: thẻ bị ẩn dừng + nhả video; thẻ mở ra quét lại thư mục (Lọc và Xem lại luôn khớp nhau)."""
+        self.tab_stack.setCurrentIndex(max(0, self.tabs.currentIndex()))
+        if self.tab() == "review":
+            self.pair.clear()
+            self._pair_paths = None
+            self._clear_tiles()
+            if self._folder is not None:
+                self._scan()
+            self._render()  # → review.refresh()
+        else:
+            self.review.leave()
+            if self._folder is not None:
+                self._after_change(self._scene)
+            else:
+                self._render()
+
     def shown_files(self) -> list[Path]:
         if self._view == "grid":
             return list(self._shown)
@@ -650,6 +710,8 @@ class CullPage(QWidget):
         if not p.is_dir():
             self.notice.emit(f"Không thấy thư mục {p}", "warn")
             return
+        self.review.leave()  # ghi chú đang gõ thuộc thư mục cũ
+        self.review.reset()
         self._release_all()
         self._clear_tiles()
         self._folder = p
@@ -745,6 +807,11 @@ class CullPage(QWidget):
         return files[k:] + files[:k]
 
     def _render(self) -> None:
+        if self.tab() == "review":  # thẻ Lọc đang ẩn: không nạp lưới / cặp (đổi lại thẻ thì dựng)
+            focus, self._review_focus = self._review_focus, None
+            self.review.refresh(focus)
+            self._refresh_side()
+            return
         if self._folder is None or not self._groups:
             self._show_view("empty")
         elif self._scene is None:
@@ -935,6 +1002,8 @@ class CullPage(QWidget):
         has = self._folder is not None
         self.explorer_btn.setEnabled(has)
         self.rename_btn.setEnabled(has)
+        self.report_btn.setEnabled(has)
+        self.export_btn.setEnabled(has)
         self.restart_btn.setEnabled(has)
         self.undo_btn.setEnabled(len(self.undo_stack) > 0)
 
@@ -977,7 +1046,7 @@ class CullPage(QWidget):
         self.pair.release()
         for t in self._tiles:
             t.release()
-        return held
+        return self.review.release() or held
 
     def _pause_all(self) -> None:
         for pn in self.pair.panels():
@@ -1006,11 +1075,15 @@ class CullPage(QWidget):
             self._settle(50)
             waited += 50
 
-    def _trash(self, files: list[Path], scene: int | None) -> bool:
+    def _trash(self, files: list[Path], scene: int | None, kind: str = "trash") -> bool:
+        """Chuyển file vào thư mục rác (đường chung của thẻ Lọc và Xem lại). `kind` ghi vào bước hoàn tác: "trash" =
+        loại ở thẻ Lọc, "review" = chuyển ở thẻ Xem lại; `scene` = cảnh đang lọc lúc đó."""
         if self._busy or not files or self._folder is None:
             return False
         self._busy = True
         try:
+            if self.tab() == "review":
+                self.review.save_note(quiet=True)  # ghi chú đang gõ đi theo file vào bước hoàn tác
             if self._release_all():  # Windows khoá file đang phát: dừng, nhả nguồn, chờ rồi mới chuyển
                 self._settle(RELEASE_MS)
             self._wait_posters(files)
@@ -1027,13 +1100,18 @@ class CullPage(QWidget):
             if not pairs:  # mọi file đã bị xoá / chuyển ở ngoài app
                 self.notice.emit("File không còn trong thư mục — đã quét lại", "warn")
             else:
-                self.undo_stack.push(culling.UndoStep(pairs, moved, scene, "trash"))
+                self.undo_stack.push(culling.UndoStep(pairs, moved, scene, kind))
                 name = pairs[0][0].name if len(pairs) == 1 else f"{len(pairs)} file"
                 self.notice.emit(f"Đã loại {name} · Ctrl+Z để hoàn tác", "ok")
             self._after_change(scene)
             return bool(pairs)
         finally:
             self._busy = False
+
+    def review_trash(self, path: Path) -> bool:
+        """Thẻ Xem lại chuyển một file vào rác (đã hỏi ở thẻ đó). Bước hoàn tác ghi cảnh đang lọc ở thẻ Lọc, để
+        Ctrl+Z ở thẻ Lọc quay về đúng chỗ đang lọc."""
+        return self._trash([Path(path)], self._scene, kind="review")
 
     def _pair_files(self) -> list[Path]:
         return list(self._pair_paths or []) if self._view == "pair" else []
@@ -1132,6 +1210,8 @@ class CullPage(QWidget):
             return
         self._busy = True
         try:
+            if self.tab() == "review":
+                self.review.save_note(quiet=True)  # đọc / ghi file ghi chú bên dưới: chữ đang gõ không bị đè
             if step.pairs and self._release_all():
                 self._settle(RELEASE_MS)
             restored, errs, renamed = [], [], {}
@@ -1151,15 +1231,21 @@ class CullPage(QWidget):
             if step.kind in ("keep", "skip") and step.scene is not None:
                 self._progress.pop(step.scene, None)
                 self._save_progress()
+            origin = "review" if step.kind == "review" else "cull"
+            other = TAB_NAMES[origin] if origin != self.tab() else ""  # bước của thẻ kia: nói rõ để khỏi bất ngờ
+            what = (restored[0].name if len(restored) == 1 else f"{len(restored)} file") if restored else ""
             if errs:
                 more = f" và {len(errs) - 3} file khác" if len(errs) > 3 else ""
                 self.notice.emit("Không trả lại được: " + "; ".join(errs[:3]) + more, "warn")
             elif restored and not renamed:
-                name = restored[0].name if len(restored) == 1 else f"{len(restored)} file"
-                self.notice.emit(f"Đã hoàn tác: trả lại {name}", "ok")
+                self.notice.emit(f"Đã hoàn tác ở thẻ {other}: {what}" if other else f"Đã hoàn tác: trả lại {what}",
+                                 "ok")
             elif not restored:
                 verb = "Giữ cả hai" if step.kind == "keep" else "Bỏ qua"
-                self.notice.emit(f"Đã hoàn tác {verb} ở cảnh {step.scene}", "ok")
+                self.notice.emit(f"Đã hoàn tác ở thẻ {other}: {verb} ở cảnh {step.scene}" if other
+                                 else f"Đã hoàn tác {verb} ở cảnh {step.scene}", "ok")
+            if restored and self.tab() == "review":
+                self._review_focus = restored[0]  # thẻ Xem lại tới file vừa trả về
             self._after_change(step.scene)
         finally:
             self._busy = False
@@ -1204,8 +1290,99 @@ class CullPage(QWidget):
         if self._view == "done":
             self._fill_done()
 
+    # ================================================================ xuất
+    def export_report(self) -> Path | None:
+        """Ghi culling_report.txt (như ChonHinh): mọi file media còn trong thư mục, file trong rác, cảnh Thiếu (cảnh
+        đã loại hết không tính là thiếu)."""
+        if self._folder is None:
+            self.notice.emit("Chưa mở thư mục nào", "info")
+            return None
+        self._scan()
+        kept = scenes.scan(self._folder)
+        try:
+            gone = sorted((p for p in culling.trash_dir(self._folder).iterdir() if p.is_file()),
+                          key=lambda p: scenes.natural_key(p.name))
+        except OSError:
+            gone = []
+        exp = self.expected()
+        missing = [n for n in scenes.missing_scenes(set(self._groups), exp) if n not in self._trashed]
+        text = culling.report_text(self._folder, kept, gone, missing, exp, datetime.now())
+        try:
+            path = culling.write_report(self._folder, text)
+        except OSError as e:
+            self.notice.emit(f"Không ghi được {culling.REPORT_FILE}: {e}", "error")
+            return None
+        tail = f" · thiếu cảnh {', '.join(str(n) for n in missing)}" if missing else ""
+        self.notice.emit(f"Đã ghi {path.name} trong thư mục: {len(kept)} file giữ lại, {len(gone)} file đã loại{tail}",
+                         "warn" if missing else "ok")
+        self._refresh_side()
+        return path
+
+    def _pick_export(self) -> None:
+        if self._folder is None:
+            self.notice.emit("Chưa mở thư mục nào", "info")
+            return
+        dest = w.pick_folder(self, "Chọn thư mục để chép các file đã giữ vào", str(self._folder.parent))
+        if dest:
+            self.export_kept(dest)
+
+    def export_kept(self, dest: str) -> tuple[int, list[str]]:
+        """Chép (copy, không chuyển) mọi ảnh / video còn trong thư mục sang `dest`. Trùng tên thêm _1, _2; thư mục
+        đích trùng thư mục nguồn thì không làm. Trả (số file đã chép, lỗi)."""
+        if self._folder is None or self._busy:
+            return 0, []
+        files = scenes.scan(self._folder)
+        if not files:
+            self.notice.emit("Thư mục không còn ảnh / video nào để chép", "info")
+            return 0, []
+        d = Path(dest)
+        self._pause_all()
+        if self.review.panel.is_video():
+            self.review.panel.set_play(False)
+        prog = QProgressDialog("Đang chép…", "Dừng", 0, len(files), self)
+        prog.setWindowTitle("Chép file đã giữ")
+        prog.setWindowModality(Qt.WindowModality.WindowModal)
+        prog.setMinimumDuration(400)
+        prog.setAutoClose(False)
+        n, errs, stopped = 0, [], False
+        self._busy = True
+        try:
+            for i, f in enumerate(files):
+                if prog.wasCanceled():
+                    stopped = True
+                    break
+                prog.setLabelText(f"Đang chép {f.name} ({i + 1}/{len(files)})…")
+                prog.setValue(i)
+                k, e = culling.export_kept([f], d)  # từng file: có thanh tiến độ, bấm Dừng được giữa chừng
+                n += k
+                errs += e
+            prog.setValue(len(files))
+        except ValueError as e:
+            self.notice.emit(f"{e} — chọn thư mục khác", "warn")
+            return 0, [str(e)]
+        except OSError as e:  # không tạo được thư mục đích
+            self.notice.emit(f"Không chép được sang {d}: {e}", "error")
+            return n, errs + [str(e)]
+        finally:
+            self._busy = False
+            prog.close()
+            prog.deleteLater()
+        if errs:
+            more = f" và {len(errs) - 3} lỗi khác" if len(errs) > 3 else ""
+            self.notice.emit(f"Đã chép {n}/{len(files)} file sang {d}. Không chép được: " + "; ".join(errs[:3]) + more,
+                             "warn")
+        elif stopped:
+            self.notice.emit(f"Đã dừng: chép {n}/{len(files)} file sang {d}", "info")
+        else:
+            self.notice.emit(f"Đã chép {n} file sang {d} — file gốc vẫn ở nguyên chỗ", "ok")
+        return n, errs
+
     # ================================================================ phím
-    def _key_action(self, ev):
+    def _key_action(self, ev, typing: bool = False):
+        if self.tab() == "review":
+            return self.review.key_action(ev, typing)
+        if typing:
+            return None
         k = ev.key()
         mods = ev.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
         if k == Qt.Key.Key_Z and mods == Qt.KeyboardModifier.ControlModifier:
@@ -1232,7 +1409,8 @@ class CullPage(QWidget):
         return None
 
     def _accepts_keys(self, obj) -> bool:
-        if not self.isVisible() or self.tab() != "cull" or not isinstance(obj, QWidget):
+        """Phím gửi tới `obj` có thể là phím của trang (chưa xét đang gõ chữ — mỗi thẻ tự xét)."""
+        if not self.isVisible() or not isinstance(obj, QWidget):
             return False
         if obj.window() is not self.window():
             return False
@@ -1243,7 +1421,7 @@ class CullPage(QWidget):
             if isinstance(o, QAbstractSpinBox):
                 return False
             o = o.parentWidget()
-        return not is_typing(obj)
+        return True
 
     def eventFilter(self, obj, ev) -> bool:  # noqa: N802
         t = ev.type()
@@ -1251,7 +1429,7 @@ class CullPage(QWidget):
             return False
         if self._filtering or not self._accepts_keys(obj):
             return False
-        act = self._key_action(ev)
+        act = self._key_action(ev, is_typing(obj))
         if act is None:
             return False
         if t == QEvent.Type.ShortcutOverride:
@@ -1282,7 +1460,9 @@ class CullPage(QWidget):
         if app is not None:
             app.removeEventFilter(self)
         # sang trang khác (vd Đổi tên) / thu nhỏ cửa sổ: dừng và NHẢ file — Windows không cho đổi tên / chuyển file
-        # đang mở trong trình phát của trang này
+        # đang mở trong trình phát của trang này. Ghi chú đang gõ ở thẻ Xem lại được lưu (trang Đổi tên có thể đổi tên
+        # file ngay sau đó)
+        self.review.save_note(quiet=True)
         if self._release_all() or self._tiles:
             self._clear_tiles()
             self._pair_paths = None
