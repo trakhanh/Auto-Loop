@@ -146,8 +146,8 @@ def test_empty_queue_invites(win):
 
 def test_queue_page_buttons(win):
     qp = win.queue_page
-    assert set(qp.actions) == {"edit", "rename", "requeue", "open", "up", "down", "remove", "batch"}
-    labels = {k: b.property("full_text") for k, b in qp.actions.items()}
+    assert set(qp.action_btns) == {"edit", "rename", "requeue", "open", "up", "down", "remove", "batch"}
+    labels = {k: b.property("full_text") for k, b in qp.action_btns.items()}
     assert labels == {"edit": "Sửa mục", "rename": "Đổi tên", "requeue": "Chạy lại", "open": "Mở thư mục",
                       "up": "Lên", "down": "Xuống", "remove": "Xoá", "batch": "Xuất hàng loạt…"}
     set_items(win, fake_items(win, 2))
@@ -155,20 +155,30 @@ def test_queue_page_buttons(win):
     qp.queue.clearSelection()
     pump(0.05)
     for k in ("edit", "rename", "requeue", "open", "up", "down", "remove"):
-        assert not qp.actions[k].isEnabled(), k
-        assert qp.actions[k].toolTip(), k  # nút tắt vẫn nói lý do
-    assert qp.actions["batch"].isEnabled()
+        assert not qp.action_btns[k].isEnabled(), k
+        assert qp.action_btns[k].toolTip(), k  # nút tắt vẫn nói lý do
+    assert qp.action_btns["batch"].isEnabled()
     select(win, 0)
     for k in ("edit", "rename", "open", "remove", "down"):
-        assert qp.actions[k].isEnabled(), k
-    assert not qp.actions["up"].isEnabled()  # đã ở trên cùng
-    assert not qp.actions["requeue"].isEnabled()
-    assert "xong" in qp.actions["requeue"].toolTip()
+        assert qp.action_btns[k].isEnabled(), k
+    assert not qp.action_btns["up"].isEnabled()  # đã ở trên cùng
+    req = qp.action_btns["requeue"]
+    assert not req.isEnabled() and req.toolTip().endswith("Chỉ chạy lại được mục lỗi hoặc đã huỷ")
+    # mục đã xong: KHÔNG chạy lại (sẽ xuất đè file đã giao mà không hỏi)
     win.queue[0].status = "done"
     qp.set_queue(win.queue)
     pump(0.05)
-    assert qp.actions["requeue"].isEnabled()
-    assert not qp.actions["rename"].isEnabled() and "chờ" in qp.actions["rename"].toolTip()
+    assert not req.isEnabled() and req.toolTip().endswith("Chỉ chạy lại được mục lỗi hoặc đã huỷ")
+    assert not qp.action_btns["rename"].isEnabled() and "chờ" in qp.action_btns["rename"].toolTip()
+    win.queue[0].status = "running"
+    qp.set_queue(win.queue)
+    pump(0.05)
+    assert not req.isEnabled() and req.toolTip().endswith("Mục đang chạy")
+    for st in ("error", "cancelled"):
+        win.queue[0].status = st
+        qp.set_queue(win.queue)
+        pump(0.05)
+        assert req.isEnabled(), st
 
 
 def test_requeue_button(win):
@@ -179,7 +189,7 @@ def test_requeue_button(win):
     got = []
     qp.edited.connect(lambda: got.append(1))
     select(win, 1)
-    qp.actions["requeue"].click()
+    qp.action_btns["requeue"].click()
     pump(0.05)
     assert win.queue[1].status == "pending" and win.queue[1].message == ""
     assert got
@@ -196,16 +206,16 @@ def test_toolbar_actions_emit(win):
     qp.renameRequested.connect(renames.append)
     qp.edited.connect(lambda: edited.append(1))
     qp.queue.topLevelItem(1).setSelected(True)
-    qp.actions["edit"].click()
-    qp.actions["rename"].click()
+    qp.action_btns["edit"].click()
+    qp.action_btns["rename"].click()
     assert edits == [1] and renames == [1]
     qp.queue.itemDoubleClicked.emit(qp.queue.topLevelItem(1), 1)
     assert edits == [1, 1]
     first = items[0]
-    qp.actions["up"].click()
+    qp.action_btns["up"].click()
     assert items[1] is first and edited
     assert qp.queue.topLevelItem(0).isSelected()  # mục vừa đưa lên vẫn đang chọn
-    qp.actions["remove"].click()
+    qp.action_btns["remove"].click()
     assert len(items) == 1 and items[0] is first
     qp.deleteLater()
 
@@ -257,7 +267,109 @@ def test_queue_added_dialog_has_view_button(win):
 
 
 def test_recolor_icons_with_queue_page(win):
-    """`actions` là bảng nút nhưng vẫn gọi được như QWidget.actions() — đổi giao diện (vẽ lại icon) không lỗi."""
+    """Bảng nút tên `action_btns`, không che QWidget.actions() — đổi giao diện (vẽ lại icon) không lỗi."""
     from loopstation.ui import icons
     assert isinstance(win.queue_page.actions(), list)
+    assert not isinstance(win.queue_page.action_btns, type(lambda: 0)) and type(win.queue_page.action_btns) is dict
     icons.recolor_all()
+
+
+def test_requeue_skips_done_items(win):
+    """Chọn cả mục đã xong lẫn mục lỗi rồi bấm Chạy lại: chỉ mục lỗi về Đang chờ, mục đã xong giữ nguyên."""
+    qp = win.queue_page
+    items = fake_items(win, 2)
+    items[0].status, items[0].message = "done", "E:/out/Video 1.mp4"
+    items[1].status, items[1].message = "cancelled", "cancel"
+    set_items(win, items)
+    qp.queue.clearSelection()
+    for r in (0, 1):
+        qp.queue.topLevelItem(r).setSelected(True)
+    pump(0.05)
+    qp.action_btns["requeue"].click()
+    pump(0.05)
+    assert [i.status for i in win.queue] == ["done", "pending"]
+
+
+# ---------- đang chạy hàng đợi: tiến trình + Dừng ngay ngay trên trang Hàng đợi ----------
+def test_running_queue_shows_progress_and_stop(win):
+    qp = win.queue_page
+    set_items(win, fake_items(win, 2))
+    qp.set_running(True, queue=True)
+    qp.on_progress(0.42, "Đang ghép khối 3/7")
+    pump(0.05)
+    assert qp.prog_row.isVisibleTo(qp) and qp.stop_btn.isVisibleTo(qp) and qp.pause_btn.isVisibleTo(qp)
+    assert qp.progress.value() == 420 and qp.status.full_text() == "Đang ghép khối 3/7"
+    assert qp.stop_btn.text() == "Dừng ngay" and qp.log_btn.text() == "Xem nhật ký"
+    qp.set_running(False)
+    pump(0.05)
+    assert not qp.stop_btn.isVisibleTo(qp) and not qp.pause_btn.isVisibleTo(qp)
+    # xuất lẻ (không phải hàng đợi): trang Hàng đợi không hiện Dừng ngay
+    qp.set_running(True, queue=False)
+    assert not qp.stop_btn.isVisibleTo(qp)
+    qp.set_running(False)
+
+
+def test_stop_button_uses_cancel_path(win, monkeypatch):
+    """Dừng ngay = đúng đường Huỷ xuất: hỏi lại rồi job.cancel()."""
+    from PySide6.QtWidgets import QMessageBox
+    import loopstation.ui.main_window as mw
+    calls = []
+
+    class FakeJob:
+        def cancel(self):
+            calls.append("cancel")
+
+    monkeypatch.setattr(mw.QMessageBox, "question",
+                        staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes))
+    old_job = win.job
+    win.job = FakeJob()
+    try:
+        win.queue_page.set_running(True, queue=True)
+        win.queue_page.stop_btn.click()
+        pump(0.05)
+    finally:
+        win.job = old_job
+        win.queue_page.set_running(False)
+    assert calls == ["cancel"]
+
+
+def test_log_button_goes_to_export(win):
+    import loopstation.ui.main_window as mw
+    win.go_to(mw.QUEUE_PAGE)
+    win.queue_page.log_btn.click()
+    pump(0.05)
+    assert win.stack.currentIndex() == 2
+
+
+def test_queue_item_start_does_not_yank_page(win, monkeypatch):
+    """Đang xem trang Xuất (hay trang nào khác) khi hàng đợi sang mục mới: không bị kéo sang trang khác."""
+    from loopstation.core.ffmpeg_tools import CancelledError
+    import loopstation.ui.main_window as mw
+
+    class FakeJob:
+        def run(self):
+            raise CancelledError()
+
+        def cancel(self):
+            pass
+
+    win.go_to(2)
+    pump(0.05)
+    seen = []
+    monkeypatch.setattr(win, "_on_progress", lambda *a: None)
+    win._start_job(FakeJob(), "queue", clear_log=False)
+    seen.append(win.stack.currentIndex())
+    assert win.queue_page.stop_btn.isVisibleTo(win.queue_page)
+    t = __import__("time").time()
+    while win.job is not None and __import__("time").time() - t < 5:
+        pump(0.05)
+    assert win.job is None
+    assert seen == [2] and win.stack.currentIndex() == 2
+    assert "Đã dừng hàng đợi." in win.queue_page.status.full_text()
+    win.go_to(mw.QUEUE_PAGE)
+    pump(0.05)
+    win._start_job(FakeJob(), "queue", clear_log=False)  # đang ở trang Hàng đợi: cũng ở yên
+    assert win.stack.currentIndex() == mw.QUEUE_PAGE
+    t = __import__("time").time()
+    while win.job is not None and __import__("time").time() - t < 5:
+        pump(0.05)

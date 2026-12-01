@@ -275,6 +275,8 @@ class MainWindow(QMainWindow):
         qp.renameRequested.connect(self._rename_queue_item)
         qp.pauseRequested.connect(self._toggle_pause)
         qp.addHereRequested.connect(lambda: self.go_to(2))
+        qp.stopRequested.connect(lambda: self.cancel_render())  # cùng đường "Huỷ xuất" (có hỏi lại)
+        qp.logRequested.connect(lambda: self.go_to(2))
         qp.countChanged.connect(self._queue_count)
         self._pause_after = False
         QTimer.singleShot(1000, self._refresh_eta)
@@ -2154,7 +2156,7 @@ class MainWindow(QMainWindow):
             self._save_queue()
             pending = sum(1 for i in self.queue if i.status == "pending")
             self.notify(f"Đã thêm {len(items)} bản nhạc vào hàng đợi — {pending} mục đang chờ.", "info", 4000)
-            self.go_to(QUEUE_PAGE)
+            self.go_to(2)  # ở lại trang Xuất (như thêm một bản): chân trang có "Hàng đợi: N chờ — Xem"
             return
         tl = timeline.build(proj) if kind == "video" else timeline.build_audio(proj)
         if not tl.ok:
@@ -2209,7 +2211,7 @@ class MainWindow(QMainWindow):
         if kind == "audio":
             pending = sum(1 for i in self.queue if i.status == "pending")
             self.notify(f"Đã thêm vào hàng đợi: {os.path.basename(out)} — {pending} mục đang chờ.", "info", 4000)
-            self.go_to(2)
+            self.go_to(2)  # ở lại trang Xuất: chân trang có "Hàng đợi: N chờ — Xem"
             return
         self._after_queue_add(out, summary)
 
@@ -2790,7 +2792,7 @@ class MainWindow(QMainWindow):
             self.queue_page.set_paused(False)
             self.accent_line.set_running(False)
             left = sum(1 for i in self.queue if i.status == "pending")
-            self.export_tab.on_progress(0, f"Đã tạm dừng hàng đợi — còn {left} video. Bấm Chạy hàng đợi để chạy tiếp.")
+            self._queue_progress(0, f"Đã tạm dừng hàng đợi — còn {left} video. Bấm Chạy hàng đợi để chạy tiếp.")
             self.notify(f"Đã tạm dừng hàng đợi — còn {left} video chờ.", "info", 5000)
             self._refresh_eta()
             QTimer.singleShot(300, self._update_power)
@@ -2816,7 +2818,7 @@ class MainWindow(QMainWindow):
             if self.settings_page.shutdown.isChecked():
                 self._shutdown_countdown(ok, bad)
                 return
-            self.export_tab.on_progress(1.0, f"Hàng đợi xong: {ok} thành công, {bad} lỗi.")
+            self._queue_progress(1.0, f"Hàng đợi xong: {ok} thành công, {bad} lỗi.")
             QMessageBox.information(self, "Hàng đợi xong", f"Đã chạy xong hàng đợi: {ok} thành công, {bad} lỗi.")
             return
         item.status, item.message = "running", ""
@@ -2859,7 +2861,7 @@ class MainWindow(QMainWindow):
                         self._shutdown_countdown(ok, bad)
                 busy_page.busyChanged.connect(later)
             what = "tải video" if busy_page is self.download_page else "cắt video"
-            self.export_tab.on_progress(1.0, f"Hàng đợi xong — chờ {what} xong rồi tắt máy…")
+            self._queue_progress(1.0, f"Hàng đợi xong — chờ {what} xong rồi tắt máy…")
             return
         self._save_queue()  # lưu trước khi Windows tắt máy (có thể không kịp đóng app bình thường)
         try:
@@ -3315,10 +3317,10 @@ class MainWindow(QMainWindow):
             self._size_runner = None
             self._size_gen += 1
             self._size_redo = True
-        self.go_to(QUEUE_PAGE if kind == "queue" else 2)  # hàng đợi: xem từng mục chạy
+        if kind != "queue":  # hàng đợi: không kéo người dùng về trang nào mỗi mục (ai đang xem trang Xuất cứ xem)
+            self.go_to(2)
         self.export_tab.set_running(True, clear_log=clear_log)
-        self.queue_page.set_running(True)
-        self.queue_page.pause_btn.setVisible(kind == "queue")  # tạm dừng chỉ có nghĩa khi chạy hàng đợi
+        self.queue_page.set_running(True, queue=kind == "queue")  # Tạm dừng / Dừng ngay chỉ khi chạy hàng đợi
         self.accent_line.set_running(True)
 
         def work():
@@ -3341,8 +3343,16 @@ class MainWindow(QMainWindow):
                 self._queue_running = False
                 self._mark_queue_running(False)
 
-    def _on_progress(self, frac: float, status: str) -> None:
+    def _queue_progress(self, frac: float, status: str) -> None:
+        """Dòng trạng thái của hàng đợi: hiện cả ở trang Xuất lẫn trang Hàng đợi."""
         self.export_tab.on_progress(frac, status)
+        self.queue_page.on_progress(frac, status)
+
+    def _on_progress(self, frac: float, status: str) -> None:
+        if self._job_kind == "queue":
+            self._queue_progress(frac, status)
+        else:
+            self.export_tab.on_progress(frac, status)
         if self._queue_item in self.queue:
             self.queue_page.set_queue_status(self.queue.index(self._queue_item), f"Đang chạy {int(frac * 100)}%")
             if int(frac * 100) != getattr(self, "_eta_pct", -1):  # cập nhật giờ xong mỗi 1%
@@ -3373,7 +3383,7 @@ class MainWindow(QMainWindow):
             self._schedule()
         continuing = kind == "queue" and error != "cancel"
         self.export_tab.set_running(continuing, clear_log=False)
-        self.queue_page.set_running(continuing)
+        self.queue_page.set_running(continuing, queue=continuing)
         self.accent_line.set_running(continuing)
         self.export_tab.done(output or None)
         self._update_title()
@@ -3390,7 +3400,7 @@ class MainWindow(QMainWindow):
                 self._mark_queue_running(False)
                 self._queue_running = False
                 self._queue_item = None
-                self.export_tab.on_progress(0, "Đã dừng hàng đợi.")
+                self._queue_progress(0, "Đã dừng hàng đợi.")
             else:
                 QTimer.singleShot(300, self._run_next)
             return

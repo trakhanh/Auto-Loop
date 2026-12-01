@@ -12,8 +12,8 @@ from pathlib import Path
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QFrame, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QMenu, QPushButton, QTreeWidget, QTreeWidgetItem,
-    QVBoxLayout, QWidget,
+    QFrame, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QMenu, QProgressBar, QPushButton, QTreeWidget,
+    QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from ..core import encoders
@@ -26,7 +26,7 @@ ACTIONS = {
     "edit": ("Sửa mục", "edit", "Mở lại mục ở trang Video để chỉnh, rồi bấm “Cập nhật …” ở trang Xuất "
                                 "(nhấp đúp vào mục cũng được)"),
     "rename": ("Đổi tên", "edit", "Đổi tên mục (= tên file sẽ xuất). Phím tắt F2"),
-    "requeue": ("Chạy lại", "repeat", "Đặt các mục đã xong / lỗi / đã huỷ đang chọn về Đang chờ để xuất lại"),
+    "requeue": ("Chạy lại", "repeat", "Đặt các mục lỗi / đã huỷ đang chọn về Đang chờ để xuất lại"),
     "open": ("Mở thư mục", "folder", "Mở thư mục lưu của mục đang chọn"),
     "up": ("Lên", "up", "Đưa mục đang chọn lên trên (xuất sớm hơn)"),
     "down": ("Xuống", "down", "Đưa mục đang chọn xuống dưới (xuất sau)"),
@@ -35,18 +35,11 @@ ACTIONS = {
                                           "hàng đợi"),
 }
 NO_PICK = "Chọn một mục trong bảng trước"
+AGAIN = ("error", "cancelled")  # "Chạy lại" chỉ cho mục lỗi / đã huỷ — mục đã xong không xuất đè file đã giao
 
 
-class ActionButtons(dict):
-    """`QueuePage.actions`: khoá → nút trên hàng công cụ. Tên này che mất hàm QWidget.actions() của Qt, mà có chỗ gọi
-    `wd.actions()` trên mọi widget (icons.recolor_all khi đổi giao diện) — nên gọi như hàm vẫn trả QAction của trang."""
-
-    def __init__(self, owner: QWidget):
-        super().__init__()
-        self._owner = owner
-
-    def __call__(self):
-        return QWidget.actions(self._owner)
+def can_requeue(it: QueueItem) -> bool:
+    return it.status in AGAIN
 
 
 class QueuePage(QWidget):
@@ -56,6 +49,8 @@ class QueuePage(QWidget):
     editRequested = Signal(int)  # "Sửa mục": mở lại mục ở trang Video để chỉnh rồi cập nhật
     renameRequested = Signal(int)  # "Đổi tên" (F2): đổi tên mục = tên file xuất
     batchRequested = Signal()  # "Xuất hàng loạt…" từ thư mục
+    stopRequested = Signal()  # "Dừng ngay": cùng đường với "Huỷ xuất" ở trang Xuất
+    logRequested = Signal()  # "Xem nhật ký": nhật ký nằm ở trang Xuất
     addHereRequested = Signal()  # màn hình trống: sang trang Xuất để thêm dự án đang làm
     countChanged = Signal(int)  # số mục đang chờ (thanh bên "Hàng đợi (N)", chân trang Xuất)
 
@@ -73,7 +68,7 @@ class QueuePage(QWidget):
         self.q_eta.setVisible(False)
 
         # ----- hàng công cụ: việc nào cũng có nút hiện sẵn -----
-        self.actions: dict[str, QPushButton] = ActionButtons(self)
+        self.action_btns: dict[str, QPushButton] = {}
         bar = QHBoxLayout()
         bar.setSpacing(theme.SP['sm'])
         for key, (text, ic_name, tip) in ACTIONS.items():
@@ -83,17 +78,17 @@ class QueuePage(QWidget):
             b.setIconSize(QSize(14, 14))
             b.setProperty("full_text", text)
             b.setToolTip(tip)
-            self.actions[key] = b
+            self.action_btns[key] = b
             if key == "remove":
                 bar.addStretch(1)
             if key in ("up", "batch"):
                 bar.addSpacing(theme.SP['md'])
             bar.addWidget(b)
-        a = self.actions
+        a = self.action_btns
         a["edit"].clicked.connect(self._edit_selected)
         a["rename"].clicked.connect(self._rename_selected)
         a["requeue"].clicked.connect(lambda: self._requeue([self.items[r] for r in self._selected_rows()
-                                                            if self.items[r].finished]))
+                                                            if can_requeue(self.items[r])]))
         a["open"].clicked.connect(self._open_selected_folder)
         a["up"].clicked.connect(lambda: self._move(-1))
         a["down"].clicked.connect(lambda: self._move(1))
@@ -167,6 +162,39 @@ class QueuePage(QWidget):
         self.run_bar.setLayout(run_row)
         run_row.setContentsMargins(0, 0, 0, 0)
 
+        # ----- tiến trình khi chạy hàng đợi: thanh nhỏ + trạng thái + Dừng ngay; nhật ký vẫn ở trang Xuất -----
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 1000)
+        self.progress.setFormat("%p%")
+        self.progress.setFixedHeight(18)
+        self.status = w.ElidedLabel("")
+        self.status.setObjectName("muted")
+        self.stop_btn = QPushButton("Dừng ngay")
+        self.stop_btn.setObjectName("danger")
+        self.stop_btn.setIcon(icons.icon("stop", 13, "danger_text"))
+        self.stop_btn.setIconSize(QSize(13, 13))
+        self.stop_btn.setToolTip("Dừng mục đang xuất và dừng cả hàng đợi (như “Huỷ xuất” ở trang Xuất). "
+                                 "Muốn dừng êm: Tạm dừng sau video này.")
+        self.stop_btn.clicked.connect(lambda: self.stopRequested.emit())
+        self.stop_btn.setVisible(False)
+        self.log_btn = QPushButton("Xem nhật ký")
+        self.log_btn.setObjectName("ghost")
+        self.log_btn.setIcon(icons.icon("terminal", 13))
+        self.log_btn.setIconSize(QSize(13, 13))
+        self.log_btn.setToolTip("Nhật ký xử lý (FFmpeg) nằm ở trang Xuất")
+        self.log_btn.clicked.connect(lambda: self.logRequested.emit())
+        pr = QHBoxLayout()
+        pr.setContentsMargins(0, 0, 0, 0)
+        pr.setSpacing(theme.SP['md'])
+        pr.addWidget(self.progress, 2)
+        pr.addWidget(self.status, 3)
+        pr.addWidget(self.log_btn)
+        pr.addWidget(self.stop_btn)
+        self.prog_row = QWidget()
+        self.prog_row.setLayout(pr)
+        self.prog_row.setVisible(False)
+        self._queue_run = False  # đang chạy hàng đợi (không phải xuất lẻ)
+
         # ----- màn hình trống: lời mời + hai nút -----
         self.empty_card = QWidget()
         ev = QVBoxLayout(self.empty_card)
@@ -215,6 +243,7 @@ class QueuePage(QWidget):
         qv.addWidget(self.queue, 1)
         qv.addWidget(self.q_detail_box)
         qv.addWidget(self.empty_card, 1)
+        qv.addWidget(self.prog_row)
         qv.addWidget(self.run_bar)
         self.group = g_queue
 
@@ -264,6 +293,8 @@ class QueuePage(QWidget):
             wd.setVisible(has)
         self.empty_card.setVisible(not has)
         self.q_eta.setVisible(has and bool(self.q_eta.text()))
+        if not has and not self._queue_run:  # dọn hết hàng đợi: bỏ dòng trạng thái lần chạy trước
+            self.prog_row.setVisible(False)
         self._on_selection()
         pending = sum(1 for i in items if i.status == "pending")
         self.queue_run_btn.setText(f"Chạy hàng đợi ({pending})" if pending else "Chạy hàng đợi")
@@ -271,12 +302,23 @@ class QueuePage(QWidget):
         self.clean_btn.setEnabled(any(i.finished for i in items))
         self.countChanged.emit(pending)
 
-    def set_running(self, running: bool) -> None:
+    def set_running(self, running: bool, queue: bool = False) -> None:
+        """Đang xuất. `queue`: việc đang chạy là hàng đợi → hiện thanh tiến trình, Dừng ngay, Tạm dừng sau video này.
+        Xuất lẻ (không phải hàng đợi) chỉ tắt nút Chạy hàng đợi."""
         self._running = running
-        if not running:
-            self.pause_btn.setVisible(False)
+        self._queue_run = running and queue
+        self.pause_btn.setVisible(self._queue_run)
+        self.stop_btn.setVisible(self._queue_run)
+        if self._queue_run:
+            self.prog_row.setVisible(True)
         pending = sum(1 for i in self.items if i.status == "pending")
         self.queue_run_btn.setEnabled(not running and pending > 0)
+
+    def on_progress(self, frac: float, status: str) -> None:
+        """Tiến trình + dòng trạng thái của hàng đợi (cùng giá trị trang Xuất nhận). Dòng giữ lại sau khi dừng / xong."""
+        self.progress.setValue(max(0, min(1000, int(frac * 1000))))
+        self.status.setText(status)
+        self.prog_row.setVisible(True)
 
     def set_editing(self, item: QueueItem | None) -> None:
         """Mục đang mở lại để sửa: tô màu dòng đó, cột trạng thái ghi "Đang sửa"."""
@@ -336,12 +378,16 @@ class QueuePage(QWidget):
         if not sel:
             why_requeue = why_remove = NO_PICK
         else:
-            why_requeue = "" if any(i.finished for i in sel) else \
-                "Chỉ chạy lại được mục đã xong, lỗi hoặc đã huỷ — mục này chưa chạy"
+            if any(can_requeue(i) for i in sel):
+                why_requeue = ""
+            elif all(i.status == "running" for i in sel):
+                why_requeue = "Mục đang chạy"
+            else:
+                why_requeue = "Chỉ chạy lại được mục lỗi hoặc đã huỷ"
             why_remove = "" if any(i.status != "running" for i in sel) else "Mục đang xuất — không xoá được"
         for key, why in (("edit", why_edit), ("rename", why_rename), ("requeue", why_requeue), ("open", why_open),
                          ("up", why_up), ("down", why_down), ("remove", why_remove), ("batch", "")):
-            b = self.actions[key]
+            b = self.action_btns[key]
             b.setEnabled(not why)
             tip = why or ACTIONS[key][2]
             b.setToolTip(f"{ACTIONS[key][0]}\n{tip}" if self._iconly else tip)
@@ -389,13 +435,13 @@ class QueuePage(QWidget):
         rows = self._selected_rows()
         if not rows:
             return
-        again = [self.items[r] for r in rows if self.items[r].finished]
+        again = [self.items[r] for r in rows if can_requeue(self.items[r])]
         menu = QMenu(self)
         if len(rows) == 1:
             ed = menu.addAction(icons.icon("edit", 14), "Sửa mục này…", self._edit_selected)
-            ed.setEnabled(self.actions["edit"].isEnabled())
+            ed.setEnabled(self.action_btns["edit"].isEnabled())
             rn = menu.addAction(icons.icon("edit", 14), "Đổi tên… (F2)", self._rename_selected)
-            rn.setEnabled(self.actions["rename"].isEnabled())
+            rn.setEnabled(self.action_btns["rename"].isEnabled())
             menu.addAction(icons.icon("folder", 14), "Mở thư mục", self._open_selected_folder)
             menu.addSeparator()
         act = menu.addAction(icons.icon("repeat", 14), f"Chạy lại ({len(again)} mục) — đặt về Đang chờ")
@@ -434,12 +480,12 @@ class QueuePage(QWidget):
     def adapt(self, width: int, height: int = 0) -> None:
         """Hẹp quá thì nút trên hàng công cụ chỉ còn biểu tượng (chú thích vẫn ghi tên)."""
         fm = self.fontMetrics()
-        need = sum(fm.horizontalAdvance(ACTIONS[k][0]) + 52 for k in self.actions) + 3 * theme.SP['md'] + 80
+        need = sum(fm.horizontalAdvance(ACTIONS[k][0]) + 52 for k in self.action_btns) + 3 * theme.SP['md'] + 80
         icon_only = width < need
         if icon_only == self._iconly:
             return
         self._iconly = icon_only
-        for key, b in self.actions.items():
+        for key, b in self.action_btns.items():
             b.setText("" if icon_only else ACTIONS[key][0])
         self.update_actions()
 

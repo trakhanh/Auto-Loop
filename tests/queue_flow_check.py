@@ -265,7 +265,7 @@ qp.queue.topLevelItem(4).setSelected(True)
 pump(0.3)
 check("chi tiết mục có số mầm + clip ghim", "số mầm" in qp.q_detail.text() and "1 clip ghim" in qp.q_detail.text(),
       qp.q_detail.text()[-300:])
-check("nút Đổi tên bật", qp.actions["rename"].isEnabled())
+check("nút Đổi tên bật", qp.action_btns["rename"].isEnabled())
 answers(("Đổi tên", "q_rename.png", "Bản đặc biệt"))
 qp._rename_selected()
 pump(0.8)
