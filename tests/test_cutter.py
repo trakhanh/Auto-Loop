@@ -314,3 +314,57 @@ def test_normalize_fit_and_suffix():
     assert c.normalize_fit("crop") == "crop"
     assert c.normalize_fit("xyz") == "blur"
     assert c.reframe_suffix("1:1") == "1x1" and c.reframe_suffix("9:16") == "9x16"
+
+
+# ---------- reframe_video: các đường lùi (runner giả) ----------
+class _FakeRunner:
+    """Ghi lại tham số; tạo file ra rồi mới ném lỗi / trả về, như FFmpeg ghi dở."""
+
+    def __init__(self, *outcomes):
+        self.calls, self.outcomes = [], list(outcomes)
+
+    def ffmpeg(self, args, on_progress=None):
+        self.calls.append(args)
+        Path(args[-1]).write_bytes(b"x")
+        o = self.outcomes.pop(0) if self.outcomes else None
+        if o is not None:
+            raise o
+
+
+def _reframe(runner, tmp_path, w=1920, h=1080, enc="libx264", hw=""):
+    return c.reframe_video(runner, "a.mp4", _info(w, h), c.ReframeSettings("1:1", "1080", "blur"), tmp_path, enc,
+                           hwdec=hw)
+
+
+def test_reframe_video_copy_failure_falls_back_to_encode(tmp_path):
+    from loopstation.core.ffmpeg_tools import FFmpegError
+    r = _FakeRunner(FFmpegError("x"), None)
+    res = _reframe(r, tmp_path, 1080, 1080)
+    assert "copy" in r.calls[0] and "copy" not in r.calls[1] and "-vf" in r.calls[1]
+    assert res.mode == "encode" and not res.errors and len(res.files) == 1 and res.files[0].exists()
+
+
+def test_reframe_video_hwdec_failure_retries_on_cpu(tmp_path):
+    from loopstation.core.ffmpeg_tools import FFmpegError
+    r = _FakeRunner(FFmpegError("x"), None)
+    res = _reframe(r, tmp_path, hw="cuda")
+    assert "-hwaccel" in r.calls[0] and "-hwaccel" not in r.calls[1]
+    assert not res.errors and len(res.files) == 1
+
+
+def test_reframe_video_hardware_encoder_failure_retries_libx264(tmp_path):
+    from loopstation.core.ffmpeg_tools import FFmpegError
+    r = _FakeRunner(FFmpegError("x"), None)
+    res = _reframe(r, tmp_path, enc="h264_nvenc")
+    assert "h264_nvenc" in r.calls[0] and "libx264" in r.calls[1]
+    assert not res.errors and len(res.files) == 1
+
+
+def test_reframe_video_cancel_removes_partial(tmp_path):
+    from loopstation.core.ffmpeg_tools import CancelledError
+    r = _FakeRunner(CancelledError())
+    with pytest.raises(CancelledError) as ei:
+        _reframe(r, tmp_path)
+    e = ei.value
+    assert e.files == [] and e.folder == tmp_path and e.stem == "a 1x1" and e.total == 1
+    assert not list(tmp_path.glob("*.mp4"))
