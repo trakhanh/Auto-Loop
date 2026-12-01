@@ -7,6 +7,7 @@ thư mục lưu — không đưa vào bảng clip / playlist / dự án. Bố c�
 nhật ký, phải = thẻ cài đặt, dưới = nút Bắt đầu / Dừng."""
 from __future__ import annotations
 
+import html
 import json
 import os
 import threading
@@ -58,6 +59,14 @@ REFRAME_SIZE_TIPS = {"1080": "Cạnh ngắn của khung ra = 1080: 1080×1080, 1
                              "đều cỡ, đúng chuẩn TikTok / Reels",
                      "720": "Cạnh ngắn = 720: 720×720, 720×1280, 720×900, 1280×720 — file nhẹ hơn",
                      "source": "Theo cạnh của video gốc (không phóng to quá video gốc) — mỗi file ra một cỡ"}
+# nút chọn cách lấp khung khi chưa có video để dựng ảnh xem trước (nhãn trung tính: video ngang lẫn dọc)
+FIT_FALLBACK = (("letterbox", "Viền đen"), ("blur", "Nền mờ"), ("crop", "Cắt · giữa"),
+                ("crop_l", "Cắt · giữ trái/trên"), ("crop_r", "Cắt · giữ phải/dưới"))
+FIT_FALLBACK_TIPS = {"letterbox": "Hình gốc nằm giữa, phần trống là viền đen",
+                     "blur": "Hình gốc nằm giữa, phần trống là chính hình đó phóng to làm mờ (hợp TikTok / Shorts)",
+                     "crop": "Cắt bớt để lấp đầy khung, giữ phần giữa",
+                     "crop_l": "Cắt bớt, giữ bên trái (video ngang) / phía trên (video dọc)",
+                     "crop_r": "Cắt bớt, giữ bên phải (video ngang) / phía dưới (video dọc)"}
 FIT_NAMES = {"letterbox": "Viền đen", "blur": "Nền mờ", "crop": "Cắt · giữa", "crop_l": "Cắt · giữ trái/trên",
              "crop_r": "Cắt · giữ phải/dưới"}
 EXACT_LABELS = ((True, "Chính xác"), (False, "Nhanh"))
@@ -441,18 +450,33 @@ class CutPage(QWidget):
         self.aspect_box = Segmented(ASPECT_LABELS, "keep", ASPECT_TIPS)
         v.addWidget(self.aspect_box)
         self._section(v, "Khi đổi tỉ lệ")
-        self.split_fit_label = QLabel("")  # tên cách lấp khung đang chọn (+ vì sao chưa có ảnh xem trước)
-        self.split_fit_label.setObjectName("muted")
-        self.split_fit_label.setWordWrap(True)
+        self.split_fit_label = self._rich_muted()  # tên cách lấp khung đang chọn (+ vì sao chưa có ảnh xem trước)
         v.addWidget(self.split_fit_label)
         self.split_tiles = AspectTiles(TILE_H_SPLIT, note="")
         self.split_tiles.picked.connect(lambda val: self._pick_fit("split", val))
         v.addWidget(self.split_tiles)
+        self.split_fit_box = self._fit_fallback("split")
+        v.addWidget(self.split_fit_box)
         for sb in (self.exact_box, self.aspect_box):
             sb.currentIndexChanged.connect(self._settings_changed)
         self.folder_label, self.per_video_chk, self.open_after_chk = self._folder_row(v, "split")
         v.addStretch(1)
         return card
+
+    @staticmethod
+    def _rich_muted() -> QLabel:
+        lab = QLabel("")
+        lab.setObjectName("muted")
+        lab.setWordWrap(True)
+        lab.setTextFormat(Qt.TextFormat.RichText)
+        return lab
+
+    def _fit_fallback(self, tab: str) -> Segmented:
+        """Nút chọn cách lấp khung khi chưa có video để xem trước (có video thì thay bằng ô ảnh)."""
+        box = Segmented(FIT_FALLBACK, "blur", FIT_FALLBACK_TIPS, columns=2)
+        box.currentIndexChanged.connect(lambda _i: self._pick_fit(tab, box.currentData() or "blur"))
+        box.hide()
+        return box
 
     def _build_reframe_card(self) -> QWidget:
         """Thẻ Đổi tỉ lệ: Tỉ lệ · Cỡ khung (+ cỡ ra của video đang chọn) · Lấp khung (ảnh xem trước) · Lưu vào."""
@@ -466,20 +490,21 @@ class CutPage(QWidget):
         self._section(v, "Cỡ khung")
         self.reframe_size_box = Segmented(REFRAME_SIZE_LABELS, "1080", REFRAME_SIZE_TIPS)
         v.addWidget(self.reframe_size_box)
-        self.reframe_hint = QLabel("")  # "a.mp4 1920×1080 → 1080×1080"
+        self.reframe_hint = QLabel("")  # "a.mp4 1920×1080 → 1080×1080" (chữ thường: tên file không thành HTML)
         self.reframe_hint.setObjectName("muted")
         self.reframe_hint.setWordWrap(True)
+        self.reframe_hint.setTextFormat(Qt.TextFormat.PlainText)
         v.addWidget(self.reframe_hint)
         for sb in (self.reframe_aspect_box, self.reframe_size_box):
             sb.currentIndexChanged.connect(self._settings_changed)
         self._section(v, "Lấp khung")
-        self.reframe_fit_label = QLabel("")
-        self.reframe_fit_label.setObjectName("muted")
-        self.reframe_fit_label.setWordWrap(True)
+        self.reframe_fit_label = self._rich_muted()
         v.addWidget(self.reframe_fit_label)
         self.reframe_tiles = AspectTiles(TILE_H_REFRAME, note="")
         self.reframe_tiles.picked.connect(lambda val: self._pick_fit("reframe", val))
         v.addWidget(self.reframe_tiles)
+        self.reframe_fit_box = self._fit_fallback("reframe")
+        v.addWidget(self.reframe_fit_box)
         note = QLabel("Video dọc và ngang lẫn nhau: Cắt · giữ trái/trên nghĩa là giữ trái với video ngang, giữ trên "
                       "với video dọc.")
         note.setObjectName("muted")
@@ -679,20 +704,22 @@ class CutPage(QWidget):
             return
         self._loading = True
         self.tree.setUpdatesEnabled(False)
-        items = []
-        for key in new:
-            r = QTreeWidgetItem([Path(key).name, "", "", ""])
-            r.setData(0, PATH_ROLE, key)
-            r.setToolTip(0, key)
-            r.setFlags(r.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            r.setCheckState(0, Qt.CheckState.Checked)
-            self._items[key] = r
-            items.append(r)
-        self.tree.addTopLevelItems(items)
-        for key in new:
-            self._paint(key)
-        self.tree.setUpdatesEnabled(True)
-        self._loading = False
+        try:
+            items = []
+            for key in new:
+                r = QTreeWidgetItem([Path(key).name, "", "", ""])
+                r.setData(0, PATH_ROLE, key)
+                r.setToolTip(0, key)
+                r.setFlags(r.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                r.setCheckState(0, Qt.CheckState.Checked)
+                self._items[key] = r
+                items.append(r)
+            self.tree.addTopLevelItems(items)
+            for key in new:
+                self._paint(key)
+        finally:
+            self.tree.setUpdatesEnabled(True)
+            self._loading = False
         self._probing += len(new)
         threading.Thread(target=self._probe_all, args=(new,), daemon=True).start()
         self._refresh()
@@ -836,6 +863,8 @@ class CutPage(QWidget):
     def _show_fit_names(self) -> None:
         self.split_tiles.set_current(self.split.fit)
         self.reframe_tiles.set_current(self.reframe.fit)
+        for box, fit in ((self.split_fit_box, self.split.fit), (self.reframe_fit_box, self.reframe.fit)):
+            box.setCurrentIndex(box.findData(fit))  # cùng giá trị → _pick_fit bỏ qua
         for lab, fit in ((self.split_fit_label, self.split.fit), (self.reframe_fit_label, self.reframe.fit)):
             lab.setText(f"Đang dùng: <b>{FIT_NAMES.get(fit, fit)}</b>")
 
@@ -930,11 +959,14 @@ class CutPage(QWidget):
             def target(i):
                 return cutter.reframe_size(i.width, i.height, rf.aspect, rf.size)
             p = self._preview_clip(target)
+            # chưa có video để dựng ảnh: nút chọn thay cho ô ảnh (vẫn đổi được cách lấp khung)
+            self.reframe_tiles.setVisible(p is not None)
+            self.reframe_fit_box.setVisible(p is None)
             if p is None:
                 ex = cutter.reframe_size(1920, 1080, rf.aspect, rf.size) if rf.size != "source" else None
                 self.reframe_hint.setText(f"Khung ra {ex[0]}×{ex[1]}" if ex else "Khung ra theo cạnh video gốc")
                 self.reframe_fit_label.setText(f"Đang dùng: <b>{FIT_NAMES.get(rf.fit, rf.fit)}</b> · "
-                                               "thêm video để xem trước")
+                                               "thêm video để xem trước ảnh")
                 return
             i = self.infos[p]
             W, H = target(i)  # noqa: N806
@@ -942,7 +974,7 @@ class CutPage(QWidget):
             self.reframe_hint.setText(f"{Path(p).name} {i.width}×{i.height} → {W}×{H}"
                                       + (" · đã đúng cỡ, chép nguyên" if same else ""))
             self.reframe_fit_label.setText(f"Đang dùng: <b>{FIT_NAMES.get(rf.fit, rf.fit)}</b> · xem trước "
-                                           f"<i>{Path(p).name}</i>")
+                                           f"<i>{html.escape(Path(p).name)}</i>")
             self.reframe_tiles.show_for(W, H, (p, i.width, i.height, i.duration), rf.fit)
         elif tab == "split":
             s = self.split
@@ -953,13 +985,14 @@ class CutPage(QWidget):
                 self.split_fit_label.setText(name + (" · chọn tỉ lệ khác Giữ nguyên để xem trước"
                                                      if s.exact else " · cần chế độ Chính xác"))
             elif p is None:
-                self.split_fit_label.setText(name + " · thêm video để xem trước")
+                self.split_fit_label.setText(name + " · thêm video để xem trước ảnh")
             else:
                 i = self.infos[p]
                 W, H = cutter.out_size(i.width, i.height, s.aspect)  # noqa: N806
-                self.split_fit_label.setText(name + f" · xem trước <i>{Path(p).name}</i>")
+                self.split_fit_label.setText(name + f" · xem trước <i>{html.escape(Path(p).name)}</i>")
                 self.split_tiles.show_for(W, H, (p, i.width, i.height, i.duration), s.fit)
             self.split_tiles.setVisible(on and p is not None)
+            self.split_fit_box.setVisible(on and p is None)  # chưa có video: nút chọn thay cho ô ảnh
 
     def _refresh(self) -> None:
         if not hasattr(self, "start_btn"):

@@ -549,3 +549,38 @@ def test_add_300_files_fast(page, tmp_path):
     assert page.tree.topLevelItemCount() == 300
     assert spent < 2.0, spent
     assert wait(lambda: all(page.tree.topLevelItem(i).text(1) for i in range(300)), 90)
+
+
+def test_fit_fallback_without_video(page):
+    """Danh sách trống: chưa có ảnh xem trước nhưng vẫn chọn được cách lấp khung (nút thay cho ô ảnh)."""
+    page.set_tab("reframe")
+    assert page.reframe_tiles.isHidden() and not page.reframe_fit_box.isHidden()
+    page.reframe_fit_box.setCurrentIndex(page.reframe_fit_box.findData("letterbox"))
+    assert page.reframe.fit == "letterbox" and page.reframe_tiles._current == "letterbox"
+    page.set_tab("split")
+    page.aspect_box.setCurrentIndex(page.aspect_box.findData("9:16"))
+    assert page.split_tiles.isHidden() and not page.split_fit_box.isHidden()
+    page.split_fit_box.setCurrentIndex(page.split_fit_box.findData("letterbox"))
+    assert page.split.fit == "letterbox" and "Viền đen" in page.split_fit_label.text()
+    page.aspect_box.setCurrentIndex(page.aspect_box.findData("keep"))
+    assert page.split_fit_box.isHidden() and page.split_tiles.isHidden()
+
+
+def test_fit_fallback_swaps_for_tiles(page, env):
+    page.set_tab("reframe")
+    add_ready(page, env / "mua.mp4")
+    assert not page.reframe_tiles.isHidden() and page.reframe_fit_box.isHidden()
+    page.reframe_tiles.picked.emit("crop_r")
+    assert page.reframe_fit_box.currentData() == "crop_r"  # hai cách chọn luôn khớp nhau
+
+
+def test_file_names_escaped_in_rich_labels(page, tmp_path, env):
+    import shutil as sh
+    odd = tmp_path / "x&lt;y.mp4"  # Windows cấm "<" trong tên file; tên này chưa thoát sẽ hiện thành "x<y"
+    sh.copy(env / "mua.mp4", odd)
+    page.set_tab("reframe")
+    add_ready(page, odd)
+    assert "x&amp;lt;y.mp4" in page.reframe_fit_label.text()
+    assert "x&lt;y.mp4" in page.reframe_hint.text()  # dòng cỡ ra là chữ thường, không phải HTML
+    from PySide6.QtCore import Qt
+    assert page.reframe_hint.textFormat() == Qt.TextFormat.PlainText

@@ -117,11 +117,12 @@ class Segmented(QWidget):
     """Hàng nút chọn một (thấy hết lựa chọn, bấm là xong) — API giống QComboBox để dùng thay chỗ nhau."""
     currentIndexChanged = Signal(int)
 
-    def __init__(self, pairs, current, tips: dict | None = None, parent=None):
+    def __init__(self, pairs, current, tips: dict | None = None, parent=None, columns: int = 0):
+        """`columns` > 0: xếp nút thành lưới bấy nhiêu cột (nhãn dài trong cột hẹp không bị cắt chữ)."""
         super().__init__(parent)
         self.setObjectName("segTrack")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        lay = QHBoxLayout(self)
+        lay = QGridLayout(self) if columns > 0 else QHBoxLayout(self)
         lay.setContentsMargins(3, 3, 3, 3)
         lay.setSpacing(2)
         self._data: list = []
@@ -135,7 +136,10 @@ class Segmented(QWidget):
             if tips and key in tips:
                 b.setToolTip(tips[key])
             self._group.addButton(b, i)
-            lay.addWidget(b, 1)
+            if columns > 0:
+                lay.addWidget(b, i // columns, i % columns)
+            else:
+                lay.addWidget(b, 1)
             self._data.append(key)
         self._group.idClicked.connect(self.currentIndexChanged.emit)
         i = self.findData(current)

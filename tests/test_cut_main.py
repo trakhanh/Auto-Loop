@@ -83,6 +83,9 @@ def test_home_cards_open_right_tab(win):
     pump()
     assert win.cut_page.tab() == "split"
     assert not win.home.cards["reframe"].property("compact")
+    from PySide6.QtWidgets import QLabel
+    heads = [lab.text() for lab in win.home.findChildren(QLabel) if lab.text().startswith("Tải video ·")]
+    assert heads == ["Tải video · Cắt & đổi tỉ lệ"]  # QLabel vẽ "&&" nguyên văn
     win._home_choice("reframe")
     pump()
     assert win.stack.currentIndex() == mw.CUT_PAGE and win.cut_page.tab() == "reframe"

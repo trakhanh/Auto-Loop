@@ -152,7 +152,7 @@ class HomePage(QWidget):
             self.cards[key] = card
         main_lab = QLabel("Kiểu sản phẩm")
         main_lab.setObjectName("h2")
-        dl_lab = QLabel("Tải video · Cắt && đổi tỉ lệ")
+        dl_lab = QLabel("Tải video · Cắt & đổi tỉ lệ")  # QLabel không có bạn: "&" vẽ nguyên văn
         dl_lab.setObjectName("h2")
         tool_lab = QLabel("Công cụ khác")
         tool_lab.setObjectName("h2")
