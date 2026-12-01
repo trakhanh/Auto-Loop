@@ -32,6 +32,8 @@ class MediaInfo:
     color_primaries: str = ""
     color_transfer: str = ""
     color_range: str = ""
+    # codec hình của luồng video đầu (codec_name của ffprobe: "h264", "hevc", "vp9", "av1"…; "" = chưa biết)
+    vcodec: str = ""
 
     @property
     def ok(self) -> bool:
@@ -140,6 +142,7 @@ def _probe_uncached(path: str) -> MediaInfo:
             info.has_video = True
             info.width = int(s.get("width", 0))
             info.height = int(s.get("height", 0))
+            info.vcodec = str(s.get("codec_name", "") or "").lower()
             for f in ("color_space", "color_primaries", "color_transfer", "color_range"):
                 val = str(s.get(f, "") or "")
                 setattr(info, f, "" if val in ("unknown", "unspecified", "reserved") else val)

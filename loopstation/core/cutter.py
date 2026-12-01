@@ -321,9 +321,11 @@ def reframe_size(w: int, h: int, aspect: str, size: str) -> tuple[int, int]:
 
 
 def reframe_mode(info: MediaInfo, s: ReframeSettings) -> str:
-    """"copy" khi clip đã đúng cỡ khung ra (chép nguyên, không mã hoá lại), ngược lại "encode"."""
+    """"copy" khi clip đã đúng cỡ khung ra VÀ là H.264 (chép nguyên, không mã hoá lại), ngược lại "encode".
+    Codec khác (HEVC, VP9, AV1…) hoặc chưa biết ("") thì mã hoá lại: cả loạt 500 file ra cùng một kiểu, mở được
+    trong Premiere."""
     same = reframe_size(info.width, info.height, s.aspect, s.size) == (info.width, info.height)
-    return "copy" if same else "encode"
+    return "copy" if same and getattr(info, "vcodec", "") == "h264" else "encode"
 
 
 def reframe_suffix(aspect: str) -> str:

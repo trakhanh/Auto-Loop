@@ -269,9 +269,10 @@ def test_frame_args_hwdec():
 
 
 # ---------- đổi tỉ lệ hàng loạt ----------
-def _info(w, h):
+def _info(w, h, vcodec="h264"):
     from loopstation.core.probe import MediaInfo
-    return MediaInfo(path="a.mp4", duration=10.0, has_video=True, width=w, height=h, fps=25, has_audio=True)
+    return MediaInfo(path="a.mp4", duration=10.0, has_video=True, width=w, height=h, fps=25, has_audio=True,
+                     vcodec=vcodec)
 
 
 def test_reframe_size():
@@ -286,6 +287,34 @@ def test_reframe_mode():
     s = c.ReframeSettings("1:1", "1080", "blur")
     assert c.reframe_mode(_info(1080, 1080), s) == "copy"
     assert c.reframe_mode(_info(1440, 1440), s) == "encode"
+
+
+def test_reframe_mode_copies_only_h264():
+    """Đúng cỡ nhưng không phải H.264 (HEVC, VP9, AV1…) hoặc chưa biết codec → mã hoá lại: cả loạt cùng kiểu."""
+    from loopstation.core.probe import MediaInfo
+    s = c.ReframeSettings("1:1", "1080", "blur")
+    for codec in ("hevc", "vp9", "av1", "mpeg4", "prores", ""):
+        assert c.reframe_mode(_info(1080, 1080, codec), s) == "encode", codec
+    assert c.reframe_mode(_info(1440, 1440, "h264"), s) == "encode"
+    # MediaInfo dựng kiểu cũ (không có vcodec) → "" → không chép
+    old = MediaInfo(path="a.mp4", duration=10.0, has_video=True, width=1080, height=1080)
+    assert old.vcodec == "" and c.reframe_mode(old, s) == "encode"
+
+
+def test_probe_reads_vcodec(monkeypatch, tmp_path):
+    """probe lấy codec_name của luồng video đầu (bỏ ảnh bìa attached_pic)."""
+    import json
+    from types import SimpleNamespace
+    from loopstation.core import probe
+    data = {"format": {"duration": "5"}, "streams": [
+        {"codec_type": "video", "codec_name": "mjpeg", "disposition": {"attached_pic": 1}, "width": 10, "height": 10},
+        {"codec_type": "video", "codec_name": "HEVC", "width": 1080, "height": 1080, "avg_frame_rate": "25/1"},
+        {"codec_type": "audio", "codec_name": "aac"}]}
+    monkeypatch.setattr(probe.ft, "run", lambda *a, **k: SimpleNamespace(returncode=0, stdout=json.dumps(data),
+                                                                        stderr=""))
+    monkeypatch.setattr(probe.ft, "ffprobe", lambda: "ffprobe")
+    info = probe._probe_uncached(str(tmp_path / "x.mp4"))
+    assert info.ok and info.vcodec == "hevc" and info.width == 1080
 
 
 def test_reframe_args_uses_fit_chain():

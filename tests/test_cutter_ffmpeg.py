@@ -325,12 +325,12 @@ def test_session_limit_runs_alone(media, tmp_path, monkeypatch):
 
 
 # ---------- đổi tỉ lệ hàng loạt ----------
-def _make(path, size, secs=2, audio=True):
+def _make(path, size, secs=2, audio=True, vcodec="libx264"):
     from loopstation.core import ffmpeg_tools
     cmd = [ffmpeg_tools.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc=size={size}:rate=25:duration={secs}"]
     if audio:
         cmd += ["-f", "lavfi", "-i", f"sine=frequency=440:duration={secs}"]
-    cmd += ["-c:v", "libx264", "-pix_fmt", "yuv420p"] + (["-c:a", "aac", "-shortest"] if audio else []) + [str(path)]
+    cmd += ["-c:v", vcodec, "-pix_fmt", "yuv420p"] + (["-c:a", "aac", "-shortest"] if audio else []) + [str(path)]
     assert ffmpeg_tools.run(cmd).returncode == 0
 
 
@@ -361,6 +361,18 @@ def test_reframe_copy_when_already_right(media, tmp_path):
     r = run_reframe(src, tmp_path / "out")
     assert r.mode == "copy" and not r.errors
     assert abs(dur(r.files[0]) - dur(src)) < 0.2
+
+
+def test_reframe_right_size_not_h264_encodes(media, tmp_path):
+    """Đúng cỡ nhưng không phải H.264 (ở đây MPEG-4): vẫn mã hoá lại → file ra là H.264."""
+    from loopstation.core import probe
+    src = tmp_path / "vuong_mpeg4.mp4"
+    _make(src, "720x720", vcodec="mpeg4")
+    assert probe.probe(str(src)).vcodec == "mpeg4"
+    r = run_reframe(src, tmp_path / "out")
+    assert r.mode == "encode" and not r.errors
+    i = probe.probe(str(r.files[0]))
+    assert i.vcodec == "h264" and (i.width, i.height) == (720, 720)
 
 
 def test_reframe_twice_no_overwrite(media, tmp_path):
