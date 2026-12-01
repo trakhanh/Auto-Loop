@@ -428,11 +428,28 @@ class ImageView(QGraphicsView):
             self._quiet -= 1
 
     def resizeEvent(self, e) -> None:  # noqa: N802
-        super().resizeEvent(e)
-        if self._fit_mode and self.has_image():
+        rel, (hp, vp) = self.zoom(), self._pos()
+        self._quiet += 1  # Qt tự dời thanh cuộn khi đổi cỡ: không phát với tỉ lệ vừa khung cũ
+        try:
+            super().resizeEvent(e)
+        finally:
+            self._quiet -= 1
+        if not self.has_image():
+            return
+        if self._fit_mode:
             self.fit()  # vẫn vừa khung khi khung đổi cỡ
-        elif self.has_image():
-            self.fit_scale = self._calc_fit()
+            return
+        # đang phóng: giữ hệ số so với vừa khung MỚI và vị trí kéo, rồi báo bên kia một lần
+        self.fit_scale = self._calc_fit()
+        self._set_scale(max(self._min_scale(), min(ZOOM_MAX, self.fit_scale * rel)))
+        self._quiet += 1
+        try:
+            h, v = self.horizontalScrollBar(), self.verticalScrollBar()
+            h.setValue(round(h.minimum() + hp * (h.maximum() - h.minimum())))
+            v.setValue(round(v.minimum() + vp * (v.maximum() - v.minimum())))
+        finally:
+            self._quiet -= 1
+        self._emit()
 
 
 # ---------------------------------------------------------------- một bên của cặp 1-vs-1
@@ -668,8 +685,10 @@ class MediaPanel(QFrame):
                     return
                 self.player.setPosition(0)
             self.player.play()
-        else:
+        elif not self.at_end():
             self.player.pause()
+        # bên đã hết đang đứng chờ ở cuối: KHÔNG pause() — bản FFmpeg của Qt pause từ cuối thì tua về 0, lần phát sau
+        # bên ngắn chạy lại từ đầu lệch bên dài. Chỉ bỏ ý định phát; lần chạy lại duy nhất là khi cả hai cùng hết.
         self._paint_icons()
 
     def position(self) -> int:

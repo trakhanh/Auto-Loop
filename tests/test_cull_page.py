@@ -773,3 +773,92 @@ def test_grid_tiles_follow_speed_and_sound(page):
     page.sound_box.setCurrentIndex(page.sound_box.findData("on"))
     pump(0.05)
     assert page._tiles and all(t._speed == 2.0 and t._muted is False for t in page._tiles)
+
+
+# ---------- vòng sửa 2 ----------
+def _two_images(tmp_path):
+    from PySide6.QtGui import QColor, QImage
+    small, big = tmp_path / "1_small.png", tmp_path / "1_big.png"
+    for p, (w_, h_) in ((small, (400, 300)), (big, (1600, 1200))):
+        im = QImage(w_, h_, QImage.Format.Format_RGB32)
+        im.fill(QColor(30, 60, 90))
+        im.save(str(p))
+    return small, big
+
+
+def test_resize_while_zoomed_keeps_sides_equal(env, tmp_path):
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtGui import QWheelEvent
+    from loopstation.ui.cull_media import PairView
+    small, big = _two_images(tmp_path)
+    pv = PairView()
+    pv.resize(1000, 520)
+    pv.show()
+    pv.show_pair(small, big, 1.0, True)
+    t = time.time()
+    while time.time() - t < 3 and not (pv.left.image.has_image() and pv.right.image.has_image()):
+        pump(0.05)
+    pump(0.1)
+    L, R = pv.left.image, pv.right.image
+    try:
+        c = QPointF(L.viewport().rect().center())
+        for _ in range(6):  # 1,25^6 ≈ 3,8
+            L.wheelEvent(QWheelEvent(c, L.viewport().mapToGlobal(c), QPoint(0, 0), QPoint(0, 120),
+                                     Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+                                     Qt.ScrollPhase.NoScrollPhase, False))
+        pump(0.05)
+        assert abs(L.zoom() - 1.25 ** 6) < 1e-3 and abs(R.zoom() - 1.25 ** 6) < 1e-3
+        for size in ((760, 420), (1200, 640)):
+            pv.resize(*size)
+            pump(0.15)
+            assert abs(L.zoom() - R.zoom()) < 1e-3 and abs(L.zoom() - 1.25 ** 6) < 1e-2
+            assert abs(L.fit_scale - L._calc_fit()) < 1e-6 and abs(R.fit_scale - R._calc_fit()) < 1e-6
+    finally:
+        pv.release()
+        pv.deleteLater()
+        pump(0.05)
+
+
+def test_short_clip_waits_with_real_players(env, tmp_path):
+    """Trình phát thật (bản FFmpeg của Qt): clip 1 giây hết trước, dừng rồi phát lại → clip ngắn vẫn đứng chờ ở cuối,
+    không chạy lại từ 0 khi clip 3 giây đang chạy; clip dài hết thì cả hai cùng phát lại từ đầu."""
+    from loopstation.core import ffmpeg_tools as ft
+    from loopstation.ui.cull_media import HAS_PLAYER, PairView
+    if not HAS_PLAYER:
+        pytest.skip("không có Qt Multimedia")
+    clips = []
+    for name, dur in (("1_short.mp4", 1), ("1_long.mp4", 3)):
+        p = tmp_path / name
+        subprocess.run([ft.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i",
+                        f"testsrc=size=160x90:rate=25:duration={dur}", "-pix_fmt", "yuv420p", str(p)],
+                       check=True, timeout=60, creationflags=ft.CREATE_NO_WINDOW)
+        clips.append(p)
+    pv = PairView()
+    pv.resize(800, 360)
+    pv.show()
+    pv.show_pair(clips[0], clips[1], 1.0, True)
+    S, L = pv.left, pv.right
+    try:
+        t = time.time()
+        while time.time() - t < 8 and not S.at_end():
+            pump(0.05)
+        assert S.at_end() and L.is_playing(), "clip ngắn phải hết trước khi clip dài còn chạy"
+        pv.toggle_play()  # dừng cả hai
+        pump(0.3)
+        assert not pv.playing() and not L.is_playing()
+        assert S.at_end()  # không bị tua về 0
+        pv.toggle_play()  # phát lại
+        t = time.time()
+        while time.time() - t < 8 and not L.at_end() and not (L.position() < 300 and S.is_playing()):
+            # trong lúc clip dài còn chạy tiếp, clip ngắn không được chạy lại từ đầu
+            assert not S.is_playing(), f"clip ngắn chạy lại từ 0 khi clip dài ở {L.position()} ms"
+            pump(0.03)
+        # clip dài hết → cả hai cùng phát lại từ đầu
+        t = time.time()
+        while time.time() - t < 3 and not (S.is_playing() and L.is_playing()):
+            pump(0.03)
+        assert S.is_playing() and L.is_playing() and L.position() < 1200
+    finally:
+        pv.release()
+        pv.deleteLater()
+        pump(0.05)
