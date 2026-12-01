@@ -168,6 +168,8 @@ def plan(files: list[Path], rule: RenameRule, enabled: set[Path],
             new = stem + p.suffix
             if not err and len(new) > 240:  # chừa chỗ cho ".ktls_tmp" và " (2)" dưới giới hạn 255
                 err = "tên quá dài"
+            if not err and len(str(p.parent / new)) + len(TMP_SUFFIX) + 4 >= 260:
+                err = "đường dẫn quá dài"  # MAX_PATH của Windows, tính cả tên tạm và " (2)"
             if err:
                 rows[gi] = Row(p, new, "invalid", err)
             elif new == p.name:
@@ -241,48 +243,99 @@ def _free_target(folder: Path, name: str) -> Path:
     return folder / f"{stem} ({n}){ext}"
 
 
+def _why(name: str, e: OSError) -> str:
+    """Câu báo lỗi dễ hiểu; file đang bị giữ thì không đưa nguyên văn WinError."""
+    if isinstance(e, PermissionError):
+        return f"{name}: file đang mở ở chương trình khác"
+    return f"{name}: {e}"
+
+
+def _put_back(tmp: Path, orig: Path) -> Path:
+    """Trả file tạm về tên cũ; tên cũ đã bị chiếm thì sang "tên (2)". Không được thì để nguyên tên tạm."""
+    try:
+        _rename(tmp, orig)
+        return orig
+    except OSError:
+        pass
+    try:
+        dest = _free_target(orig.parent, orig.name)
+        _rename(tmp, dest)
+        return dest
+    except OSError:
+        return tmp
+
+
 def _two_phase(moves: list[tuple[Path, str]]) -> tuple[list[tuple[Path, Path]], list[str],
-                                                        list[tuple[Path, str]], bool]:
+                                                        list[tuple[Path, Path, str]], bool]:
     """Đổi (file, tên mới) theo hai bước.
 
-    Trả (đã đổi [(cũ, mới)], lỗi, các cặp hỏng ở bước 2 (file đã về tên cũ), hỏng ở bước 1?).
-    Bước 1 hỏng: mọi file đã sang tên tạm được trả về tên cũ, không đổi file nào.
-    Bước 2 hỏng một file: file đó về tên cũ, các file khác vẫn xong.
+    Trả (đã đổi [(cũ, mới)], lỗi, các file không đổi được [(cũ, chỗ đang nằm, tên mới định đặt)],
+    hỏng ở bước 1?). "Chỗ đang nằm" thường là tên cũ; tên cũ đã bị chiếm thì là "tên (2)", tệ nhất là
+    tên tạm — file không bao giờ mất, và người gọi ghi nhật ký những file bị dời chỗ.
+    Bước 1 hỏng: mọi file đã sang tên tạm được trả về, không đổi file nào.
+    Bước 2 hỏng một file: file đó được trả về, các file khác vẫn xong.
     """
     errors: list[str] = []
     staged: list[tuple[Path, Path, str]] = []
-    for src, new_name in moves:
+    for k, (src, new_name) in enumerate(moves):
         try:
             if not src.exists():
-                raise FileNotFoundError(f"{src.name} không còn")
+                raise FileNotFoundError("không còn")
             tmp = _tmp_for(src)
             _rename(src, tmp)
             staged.append((src, tmp, new_name))
         except OSError as e:
-            errors.append(f"Không đổi được {src.name}: {e}")
-            for orig, tmp, _ in reversed(staged):
-                try:
-                    _rename(tmp, orig)
-                except OSError as e2:
-                    errors.append(f"Không trả lại được {orig.name} (đang tên {tmp.name}): {e2}")
-            return [], errors, [], True
+            errors.append(f"Không đổi được {_why(src.name, e)}. Chưa đổi file nào.")
+            failed: list[tuple[Path, Path, str]] = []
+            for orig, tmp, nn in reversed(staged):
+                cur = _put_back(tmp, orig)
+                if cur != orig:
+                    errors.append(f"{orig.name} không về được tên cũ, đang tên {cur.name}")
+                failed.append((orig, cur, nn))
+            failed.reverse()
+            failed.extend((s, s, nn) for s, nn in moves[k:])
+            return [], errors, failed, True
 
     done: list[tuple[Path, Path]] = []
-    failed: list[tuple[Path, str]] = []
+    failed = []
     for orig, tmp, new_name in staged:
         try:
             dest = _free_target(orig.parent, new_name)
             _rename(tmp, dest)
             done.append((orig, dest))
         except OSError as e:
-            msg = f"Không đổi được {orig.name} thành {new_name}: {e}"
-            try:
-                _rename(tmp, orig)
-            except OSError as e2:
-                msg += f" | Không trả lại được, file đang tên {tmp.name}: {e2}"
+            msg = f"Không đổi được {_why(orig.name, e)} (định đặt {new_name})"
+            cur = _put_back(tmp, orig)
+            if cur != orig:
+                msg += f"; tên cũ đã có file khác nên file đang tên {cur.name}"
             errors.append(msg)
-            failed.append((orig, new_name))
+            failed.append((orig, cur, new_name))
     return done, errors, failed, False
+
+
+def recover_leftovers(folder: Path) -> list[tuple[Path, Path]]:
+    """Trả các file "*.ktls_tmp" còn sót (app tắt giữa hai bước) về tên cũ, không ghi đè. Trả [(tạm, mới)]."""
+    folder = Path(folder)
+    out: list[tuple[Path, Path]] = []
+    try:
+        entries = [Path(e.path) for e in os.scandir(folder)
+                   if e.name.endswith(TMP_SUFFIX) and e.is_file()]
+    except OSError:
+        return out
+    for tmp in sorted(entries, key=lambda p: p.name.lower()):
+        base = tmp.name[:-len(TMP_SUFFIX)]
+        m = re.match(r"^(.+)\.\d+$", base)  # dạng có số đếm "a.mp4.1.ktls_tmp"
+        if m and Path(m.group(1)).suffix:
+            base = m.group(1)
+        if not base:
+            continue
+        try:
+            dest = _free_target(folder, base)
+            _rename(tmp, dest)
+            out.append((tmp, dest))
+        except OSError:
+            continue
+    return out
 
 
 def _after_rename(done: list[tuple[Path, Path]], errors: list[str]) -> None:
@@ -330,26 +383,53 @@ def last_batch(journal: Path) -> dict | None:
     return batches[0] if batches else None
 
 
+def _record(journal: Path, pairs: list[tuple[Path, Path]], errors: list[str]) -> None:
+    try:
+        batches = _load_journal(journal)
+        batches.insert(0, {"time": datetime.now().isoformat(timespec="seconds"),
+                           "pairs": [[str(o), str(n)] for o, n in pairs]})
+        _save_journal(journal, batches)
+    except OSError as e:
+        errors.append(f"Không ghi được nhật ký hoàn tác: {e}")
+
+
 def apply(rows, journal: Path) -> RenameResult:
-    """Đổi các dòng "rename" / "conflict" theo hai bước, ghi nhật ký hoàn tác."""
-    moves = [(Path(r.path), r.new_name) for r in rows if r.status in ("rename", "conflict")]
+    """Đổi các dòng "rename" / "conflict" theo hai bước, ghi nhật ký hoàn tác.
+
+    File không còn lúc chạy thì bỏ qua và báo "<tên> không còn"; file trùng trong danh sách chỉ đổi một lần.
+    `done` gồm mọi file đã dời chỗ (cả file hỏng mà không về được tên cũ), và tất cả đều vào nhật ký.
+    """
+    errors: list[str] = []
+    moves: list[tuple[Path, str]] = []
+    seen: set[str] = set()
+    for r in rows:
+        if r.status not in ("rename", "conflict"):
+            continue
+        p = Path(r.path)
+        key = _folder_key(p)
+        if key in seen:
+            continue
+        seen.add(key)
+        if not p.exists():
+            errors.append(f"{p.name} không còn")
+            continue
+        moves.append((p, r.new_name))
     if not moves:
-        return RenameResult([], [])
-    done, errors, _, _ = _two_phase(moves)
-    if done:
-        try:
-            batches = _load_journal(journal)
-            batches.insert(0, {"time": datetime.now().isoformat(timespec="seconds"),
-                               "pairs": [[str(o), str(n)] for o, n in done]})
-            _save_journal(journal, batches)
-        except OSError as e:
-            errors.append(f"Không ghi được nhật ký hoàn tác: {e}")
-        _after_rename(done, errors)
-    return RenameResult(done, errors)
+        return RenameResult([], errors)
+    done, errs, failed, _ = _two_phase(moves)
+    errors.extend(errs)
+    moved = done + [(o, c) for o, c, _ in failed if c != o]
+    if moved:
+        _record(journal, moved, errors)
+        _after_rename(moved, errors)
+    return RenameResult(moved, errors)
 
 
 def undo_last(journal: Path) -> RenameResult:
-    """Đổi ngược lượt mới nhất (hai bước). File không còn thì bỏ qua và báo; tên cũ bị chiếm thì " (2)"."""
+    """Đổi ngược lượt mới nhất (hai bước). File không còn thì bỏ qua và báo; tên cũ bị chiếm thì " (2)".
+
+    Xong thì bỏ lượt khỏi nhật ký; file chưa trả được (lỗi) thì còn lại trong lượt để hoàn tác lần sau.
+    """
     batches = _load_journal(journal)
     if not batches:
         return RenameResult([], ["Chưa có lượt đổi tên nào để hoàn tác"])
@@ -365,12 +445,9 @@ def undo_last(journal: Path) -> RenameResult:
             errors.append(f"{new.name} không còn")
             continue
         moves.append((new, old.name))
-    done, errs, failed, phase1 = _two_phase(moves) if moves else ([], [], [], False)
+    done, errs, failed, _ = _two_phase(moves) if moves else ([], [], [], False)
     errors.extend(errs)
-    if phase1:
-        return RenameResult([], errors)  # không đụng gì, giữ lượt trong nhật ký để thử lại
-    # Bỏ lượt khỏi nhật ký; các file hỏng ở bước 2 (vẫn mang tên mới) giữ lại để hoàn tác sau.
-    keep = [[str(p.parent / old_name), str(p)] for p, old_name in failed]
+    keep = [[str(cur.parent / old_name), str(cur)] for _, cur, old_name in failed]
     if keep:
         batches[0] = {"time": batch.get("time", ""), "pairs": keep}
     else:
@@ -379,6 +456,7 @@ def undo_last(journal: Path) -> RenameResult:
         _save_journal(journal, batches)
     except OSError as e:
         errors.append(f"Không ghi được nhật ký hoàn tác: {e}")
-    if done:
-        _after_rename(done, errors)
-    return RenameResult(done, errors)
+    moved = done + [(o, c) for o, c, _ in failed if c != o]
+    if moved:
+        _after_rename(moved, errors)
+    return RenameResult(moved, errors)

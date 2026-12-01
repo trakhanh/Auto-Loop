@@ -276,3 +276,110 @@ def test_per_folder_numbering(tmp_path):
 def test_journal_path_follows_data_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("KTLS_DATA_DIR", str(tmp_path / "dd"))
     assert rn.journal_path() == tmp_path / "dd" / "rename_journal.json"
+
+
+def _fail_on_dst(monkeypatch, name, exc=OSError):
+    real = os.rename
+
+    def fake(src, dst):
+        if Path(dst).name == name:
+            raise exc("không được")
+        return real(src, dst)
+
+    monkeypatch.setattr(rn.os, "rename", fake)
+
+
+def test_phase2_failure_old_name_taken_rotation(tmp_path, monkeypatch):
+    j = tmp_path / "data" / "j.json"
+    f = tmp_path / "f"
+    a, b = _mk(f, "a.mp4", b"A"), _mk(f, "b.mp4", b"B")
+    rows = rn.plan([a, b], rn.RenameRule(), {a, b}, {a: "b", b: "c"})
+    assert [r.status for r in rows] == ["rename", "rename"]
+    _fail_on_dst(monkeypatch, "c.mp4")
+    res = rn.apply(rows, j)
+    assert len(res.errors) == 1 and "b (2).mp4" in res.errors[0]
+    assert (f / "b.mp4").read_bytes() == b"A"
+    assert (f / "b (2).mp4").read_bytes() == b"B"
+    assert _no_tmp_left(f)
+    assert sorted((o.name, n.name) for o, n in res.done) == [("a.mp4", "b.mp4"), ("b.mp4", "b (2).mp4")]
+    monkeypatch.undo()
+    res = rn.undo_last(j)                     # nhật ký có cả file bị dời: trả đủ cả hai
+    assert res.errors == []
+    assert (f / "a.mp4").read_bytes() == b"A" and (f / "b.mp4").read_bytes() == b"B"
+    assert sorted(p.name for p in f.iterdir()) == ["a.mp4", "b.mp4"]
+    assert rn.last_batch(j) is None
+
+
+def test_undo_phase2_failure_displaced_kept_in_journal(tmp_path, monkeypatch):
+    j = tmp_path / "data" / "j.json"
+    f = tmp_path / "f"
+    a, b = _mk(f, "a.mp4", b"A"), _mk(f, "b.mp4", b"B")
+    rows = rn.plan([b, a], rn.RenameRule(), {a, b}, {b: "c", a: "b"})
+    assert rn.apply(rows, j).errors == []
+    assert (f / "b.mp4").read_bytes() == b"A" and (f / "c.mp4").read_bytes() == b"B"
+    _fail_on_dst(monkeypatch, "a.mp4")
+    res = rn.undo_last(j)
+    assert len(res.errors) == 1
+    assert (f / "b.mp4").read_bytes() == b"B" and (f / "b (2).mp4").read_bytes() == b"A"
+    assert _no_tmp_left(f)
+    lb = rn.last_batch(j)
+    assert lb and len(lb["pairs"]) == 1 and lb["pairs"][0][1].endswith("b (2).mp4")
+    monkeypatch.undo()
+    res = rn.undo_last(j)
+    assert res.errors == [] and (f / "a.mp4").read_bytes() == b"A"
+    assert sorted(p.name for p in f.iterdir()) == ["a.mp4", "b.mp4"]
+    assert rn.last_batch(j) is None
+
+
+def test_recover_leftovers(tmp_path):
+    _mk(tmp_path, "a.mp4.ktls_tmp", b"A")
+    _mk(tmp_path, "b.mp4.1.ktls_tmp", b"B")
+    _mk(tmp_path, "a.mp4", b"X")
+    _mk(tmp_path, "c.mp4", b"C")
+    pairs = rn.recover_leftovers(tmp_path)
+    assert sorted((t.name, n.name) for t, n in pairs) == [("a.mp4.ktls_tmp", "a (2).mp4"),
+                                                         ("b.mp4.1.ktls_tmp", "b.mp4")]
+    assert (tmp_path / "a.mp4").read_bytes() == b"X"
+    assert (tmp_path / "a (2).mp4").read_bytes() == b"A"
+    assert (tmp_path / "b.mp4").read_bytes() == b"B"
+    assert _no_tmp_left(tmp_path)
+    assert rn.recover_leftovers(tmp_path) == []
+
+
+def test_apply_skips_missing_and_duplicates(tmp_path):
+    files = _base(tmp_path)
+    rows = rn.plan(files, rn.RenameRule(), set(files))
+    files[2].unlink()
+    res = rn.apply(rows + rows[:1], tmp_path / "j.json")
+    assert res.errors == ["7_fly.mp4 không còn"]
+    assert sorted(n.name for _, n in res.done) == ["01_TakeA.mp4", "01_TakeB.mp4", "03_mua.MP4"]
+    assert _no_tmp_left(tmp_path)
+
+
+def test_locked_file_message(tmp_path, monkeypatch):
+    files = _base(tmp_path)
+    rows = rn.plan(files, rn.RenameRule(), set(files))
+    real = os.rename
+
+    def fake(src, dst):
+        if Path(src).name == "5_TakeB.mp4":
+            raise PermissionError(13, "[WinError 32] The process cannot access the file")
+        return real(src, dst)
+
+    monkeypatch.setattr(rn.os, "rename", fake)
+    monkeypatch.setattr(rn.time, "sleep", lambda s: None)
+    res = rn.apply(rows, tmp_path / "j.json")
+    assert res.done == []
+    assert "5_TakeB.mp4: file đang mở ở chương trình khác" in res.errors[0]
+    assert "WinError" not in res.errors[0]
+    assert all(f.exists() for f in files) and _no_tmp_left(tmp_path)
+
+
+def test_path_too_long(tmp_path):
+    a = _mk(tmp_path, "a.mp4")
+    n = 260 - len(rn.TMP_SUFFIX) - 4 - len(str(tmp_path)) - 1 - len(".mp4")
+    assert 0 < n <= 236
+    rows = rn.plan([a], rn.RenameRule(), {a}, {a: "y" * n})
+    assert rows[0].status == "invalid" and rows[0].reason == "đường dẫn quá dài"
+    rows = rn.plan([a], rn.RenameRule(), {a}, {a: "y" * (n - 1)})
+    assert rows[0].status == "rename"
