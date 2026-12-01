@@ -3053,6 +3053,9 @@ class MainWindow(QMainWindow):
             if act == "video" and self.mode == "music_only":
                 self.set_mode("video_music")
             self.go_to(pages[act])
+        elif act == "reframe":  # trang Cắt & đổi tỉ lệ, mở sẵn thẻ Đổi tỉ lệ
+            self.go_to(CUT_PAGE)
+            self.cut_page.set_tab("reframe")
         elif act == "mixer":
             self._open_mixer()
         elif act == "batch":

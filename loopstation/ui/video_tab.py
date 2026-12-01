@@ -798,7 +798,7 @@ class VideoTab(QWidget):
                 (scrolled(tab1), "Độ dài", "Video dài bao lâu, thứ tự phát, Intro / Outro"),
                 (scrolled(tab_frame), "Khung hình", "Khung xuất (tỉ lệ, cỡ), clip khác tỉ lệ lấp khung thế nào, ảnh tĩnh hiện "
                                                     "bao lâu, mờ dần cuối video"),
-                (scrolled(tab_audio), "Tiếng", "Tiếng gốc clip, lọc tạp âm, âm lượng ở Bảng trộn âm"),
+                (scrolled(tab_audio), "Tiếng", "Tiếng gốc clip, lọc tiếng gốc clip, âm lượng ở Bảng trộn âm"),
                 (look_scroll, "Màu && Logo", "Chỉnh màu, đóng logo / khung PNG — có ảnh xem trước")):
             self.right_tabs.setTabToolTip(self.right_tabs.addTab(page, text), tip)
         self._tab_texts = {k: self.right_tabs.tabText(i) for i, k in enumerate(self.TAB_KEYS)}

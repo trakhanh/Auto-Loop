@@ -160,12 +160,19 @@ topic("batdau", "Bắt đầu", "home", "Bắt đầu trong 3 bước", hero(
 <h2>Cách nhanh nhất cho nhân viên (file đặt tên 33_4_LOOP A…)</h2>""" + steps([
     ("Thả file hoặc cả thư mục vào trang Video", "app tự nhận tập + tình huống và <b>tự áp mẫu dùng lần trước</b> "
                                                 "(không đúng ý: Đổi mẫu… hoặc Ctrl+Z)."),
-    ("Xem dải xanh “Sẵn sàng”", "tập, số dòng, độ dài, intro / outro, nhạc, tiếng gốc, tên file — nhìn một chỗ là đủ."),
-    ("Bấm Thêm vào hàng đợi ngay trên dải đó", "đặt tên (Enter giữ tên gợi ý) rồi chọn <b>Video mới, bảng trống</b> cho "
-                                               "tập sau, hoặc <b>Trộn bản mới</b> để trộn tiếp cùng bộ clip. Thả <b>cả mùa</b> (33_…, 34_…) thì app hỏi "
-                                               "một câu: <b>Đưa cả N tập vào hàng đợi</b>.")]) + """
-<p>Thanh bên trái có đúng 3 bước này. Ngay dưới thanh trên cùng luôn có <b>thanh hướng dẫn</b> cho biết đang ở
-bước mấy và <b>việc cần làm tiếp</b> (bấm vào số bước để chuyển nhanh).</p>
+    ("Xem dòng “Sẵn sàng” trên bảng clip", "một dòng ghi độ dài, thứ tự, tên file (rê chuột vào để đọc đủ: tập, số dòng, "
+                                           "intro / outro, nhạc, tiếng gốc). Có việc cần làm thì dòng chuyển màu cam và nói rõ."),
+    ("Bấm Thêm vào hàng đợi ở cuối dòng đó", "đặt tên (Enter giữ tên gợi ý) rồi chọn <b>Video mới, bảng trống</b> cho "
+                                             "tập sau, hoặc <b>Trộn bản mới</b> để trộn tiếp cùng bộ clip. Thả <b>cả mùa</b> (33_…, 34_…) thì app hỏi "
+                                             "một câu: <b>Đưa cả N tập vào hàng đợi</b>.")]) + """
+<h2>Thanh bên trái</h2>""" + examples([
+    ("Bắt đầu", "chọn việc muốn làm (các ô lối tắt)."),
+    ("Làm video dài", "<b>Video</b> · <b>Nhạc &amp; Nền</b> · <b>Xuất file</b> · <b>Hàng đợi</b> — đi từ trên xuống. "
+                      "Hàng đợi có số mục đang chờ, ví dụ <i>Hàng đợi (3)</i>."),
+    ("Công cụ nhanh", "<b>Tải video</b> · <b>Cắt &amp; đổi tỉ lệ</b> · <b>Lọc tạp âm file…</b> · <b>Xuất hàng loạt…</b>"),
+    ("Hệ thống", "<b>Cài đặt</b> · <b>Hướng dẫn (F1)</b>")], ("Nhóm", "Gồm")) + """
+<p>Ngay dưới thanh trên cùng luôn có <b>thanh hướng dẫn</b> cho biết đang ở bước mấy và <b>việc cần làm tiếp</b> (bấm
+vào số bước để chuyển nhanh).</p>
 <h2>Màn hình chào</h2>""" + img("welcome", "Hiện một lần khi mới cài app. Xem lại ở Cài đặt → Giao diện hiển thị.") + legend([
     ("Cách làm 3 bước", "Video → Nhạc → Xuất — giống thanh hướng dẫn trên mỗi trang."),
     ("Mở dự án mẫu", "có sẵn clip và nhạc để bấm thử."),
@@ -176,7 +183,9 @@ bước mấy và <b>việc cần làm tiếp</b> (bấm vào số bước để
     ("Chỉ nhạc", "playlist thành một file nhạc dài (MP3…), xuất được nhiều bản khác thứ tự."),
     ("Tiếng nền (ASMR)", "chỉ tiếng mưa, lửa, sóng… phối nhiều lớp, file dài hàng giờ."),
     ("Xuất hàng loạt", "làm nhiều video cùng kiểu một lần: mỗi thư mục con thành một video."),
-    ("Mở dự án đã lưu", "tiếp tục một dự án .lsproj làm trước đó.")]) + box(
+    ("Mở dự án đã lưu", "tiếp tục một dự án .lsproj làm trước đó.")]) + """
+<p>Bên dưới còn các ô công cụ: <b>Tải video</b>, <b>Đổi tỉ lệ hàng loạt</b> (nhiều video → mỗi video một bản 1:1 / 9:16
+/ 4:5), <b>Chia video thành đoạn</b>, <b>Xuất ảnh từ video</b>, <b>Lọc tạp âm file</b>.</p>""" + box(
     "tip", "Trước khi xuất, bấm Phát ở <b>Trình phát</b> bên phải để xem thử cả video ngay trong app; kéo vạch "
            "trên dòng thời gian ở đáy để tua (xem chủ đề <a href='topic:xemtruoc'>Trình phát</a>).") + box(
     "tip", "Muốn thử ngay mà chưa có clip? Bấm <b>Thử: Loop 70 lần</b> hoặc <b>Thử: 3 tiếng</b> ở màn hình Bắt "
@@ -232,7 +241,11 @@ topic("tungu", "Bắt đầu", "help", "Từ ngữ trong app", hero(
     ('Bảng trộn âm', 'chỉnh to / nhỏ <b>Nhạc</b>, <b>Tiếng gốc clip</b>, từng lớp <b>Tiếng nền</b> — dùng chung mọi kiểu.'),
     ('Tiếng gốc clip', 'tiếng có sẵn trong file video.'),
     ('Tiếng nền', 'mưa, sóng, lửa… phát lặp xuyên suốt dưới nhạc / video.'),
-    ('Hàng đợi', 'danh sách việc chờ xuất; bấm <b>Chạy hàng đợi</b> để xuất lần lượt (ví dụ qua đêm).'),
+    ('Hàng đợi', 'trang riêng ở thanh bên: danh sách video chờ xuất; bấm <b>Chạy hàng đợi</b> để xuất lần lượt (ví dụ qua đêm).'),
+    ('Khung xuất', 'tỉ lệ (16:9, 9:16, 1:1, 4:5) và cỡ (720, 1080, 2K, 4K) của video sẽ xuất — chọn ở trang Video › thẻ <b>Khung hình</b>.'),
+    ('Cách lấp khung', 'clip khác tỉ lệ khung xuất thì lấp phần trống thế nào: Viền đen · Nền mờ · Cắt (giữ giữa / trái / phải) · Kéo giãn.'),
+    ('Lọc tiếng gốc clip', 'cài đặt trong dự án (trang Video › thẻ <b>Tiếng</b>): lọc gió, ù nền trong tiếng gốc khi xuất.'),
+    ('Lọc tạp âm file…', 'công cụ ở thanh bên: lọc riêng từng file video, mỗi file ra một bản đã lọc cạnh file gốc.'),
     ('Xuất hàng loạt', 'mỗi <b>thư mục con</b> trong <b>thư mục cha</b> thành một video / file nhạc, cài đặt theo dự án đang mở.'),
     ('Bật / Tắt', 'ô tick đầu dòng: chỉ dòng có tick mới dùng. File mới thêm vào chưa tick — tick dòng cần dùng hoặc bấm <b>Chọn tất cả</b> (Ctrl+Space cho các dòng đang chọn).'),
     ('Dự án (.lsproj)', 'file lưu mọi cài đặt để mở lại. Nút <b>Thử: …</b> mở dự án dùng thử có sẵn clip và nhạc.')], ("Từ", "Nghĩa là")))
@@ -242,17 +255,26 @@ topic("video", "Làm video", "film", "Trang Video: clip & số lần loop", hero
     (("Mở trang Video", "app:video"),)) + img("video", "Trang Video với dự án mẫu “Loop 70 lần”.") + legend([
     ("Thêm clip", "<b>Thêm file</b> / <b>Thư mục</b>, hoặc <b>kéo thả</b> video, ảnh, cả thư mục vào bảng (tick <i>Cả thư mục con</i> để lấy cả thư mục bên trong). File mới vào bảng <b>chưa được chọn</b>: tick dòng cần dùng, hoặc ô <b>Chọn tất cả</b> đầu hàng công cụ (bấm lần nữa để bỏ chọn tất cả). "
                   "Nút <b>⋯</b> cạnh ô tìm: <b>Sắp xếp A–Z</b> (clip2 trước clip10), <b>Xáo ngẫu nhiên thứ tự</b>, <b>Bật / tắt nhanh</b> (bật / tắt / đảo ngược tất cả), <b>Xoá tất cả</b> (có hỏi lại). Ô tìm tên file (Ctrl+F) — gõ không dấu cũng được."),
-    ("Bảng clip", "mỗi dòng một clip, kéo lên / xuống để đổi thứ tự. <b>Bấm đúp ô</b> để sửa: Số lần phát, Đoạn lấy, Nối loop, Sang clip."),
+    ("Bảng clip", "mỗi dòng một clip, kéo lên / xuống để đổi thứ tự. <b>Bấm đúp ô</b> để sửa: Số lần phát, Đoạn lấy, Nối loop, Sang clip. "
+                  "Ngay sau tên clip có hai biểu tượng bấm được: <b>📌</b> ghim clip đúng chỗ khi trộn ngẫu nhiên · <b>★</b> clip mở đầu "
+                  "(mỗi bản trộn mở đầu bằng một clip). Tắt thì mờ, bật thì sáng màu; bấm lần nữa để tắt, Ctrl+Z để quay lại."),
     ("Xếp clip ▾", "tự xếp bảng: <b>Xen kẽ clip nền</b> (<i>nền ×70 → cảnh 2 → nền ×70 → cảnh 3 …</i> theo tên file), "
                    "<b>Xếp lần lượt từng loop</b> (Loop1, Loop2…), <b>Thư viện mẫu</b> (xem chủ đề Xen kẽ)."),
-    ("Đặt nhanh", "bôi đen nhiều dòng rồi đặt số lần phát một lượt (gõ số, hoặc chọn ×1, ×10, ×70, 10p, 1h ở mũi tên ▾ cuối ô) → <b>Áp dụng</b>; <b>Bật tự giãn</b> / <b>Bỏ giãn</b>. "
-                  "Hàng <i>Cắt đoạn &amp; hoà hình ▾</i>: <b>Áp dụng cắt</b> / <b>Lấy toàn bộ</b>, <b>Áp dụng nối</b> / <b>Bỏ nối</b>, <b>Nhân bản</b>, <b>Xem thử nối</b>."),
-    ("4 thẻ cài đặt", "nằm dưới trình phát (kéo vạch chia để đổi chiều cao, nhấp đúp vạch chia để về như cũ): "
-                      "<b>Độ dài</b> (tổng thời lượng, thứ tự, Intro/Outro) · <b>Khung hình</b> (clip khác tỉ lệ, ảnh tĩnh, mờ dần cuối) · "
-                      "<b>Tiếng</b> (tiếng gốc clip, lọc tạp âm) · <b>Màu &amp; Logo</b>."),
+    ("Dòng trạng thái", "một dòng, ví dụ <i>✓ Sẵn sàng · 3:00:00 · Ngẫu nhiên (mầm 1) · … → Tập 33.mp4</i> (rê chuột để đọc đủ). "
+                        "Chưa xong việc gì (chưa chọn clip, chưa chọn thư mục lưu…) thì dòng chuyển màu cam và nói việc cần làm. "
+                        "Nút bên phải: <b>Xem thứ tự</b> (thứ tự sẽ xuất từng lượt, <i>Dùng thứ tự này</i>, <i>Đổi mẫu…</i>) · "
+                        "<b>Trộn lại</b> (khi trộn ngẫu nhiên) · <b>Thêm vào hàng đợi</b>."),
+    ("Dòng đã chọn", "thanh luôn hiện dưới bảng: bôi đen một hay nhiều dòng rồi chỉnh một lượt. "
+                     "<b>Số lần phát</b> [70] (nút ▾ cạnh ô: ×1, ×10, ×70, 10p, 1h) → <b>Áp dụng</b> · <b>Chọn đoạn…</b> · "
+                     "<b>Nhân bản</b> · nút hoàn tác. Hàng <b>Cắt đoạn</b>: Bỏ đầu / Bỏ cuối → <b>Áp dụng cắt</b> · <b>Lấy toàn bộ</b>. "
+                     "Hàng <b>Nối loop</b> / <b>Sang clip</b> → <b>Áp dụng nối</b> · <b>Bỏ nối</b> · <b>Xem thử nối</b>"
+                     " (đang để tự giãn thì có thêm <b>Tự giãn: Bật / Bỏ</b>). Chưa bôi đen dòng nào thì các nút mờ."),
+    ("4 thẻ cài đặt", "nằm dưới trình phát (kéo vạch chia giữa hai phần để đổi chiều cao, app nhớ cho lần sau): "
+                      "<b>Độ dài</b> (tổng thời lượng, thứ tự, Intro/Outro) · <b>Khung hình</b> (khung xuất, clip khác tỉ lệ, ảnh tĩnh, mờ dần cuối) · "
+                      "<b>Tiếng</b> (tiếng gốc clip, lọc tiếng gốc clip) · <b>Màu &amp; Logo</b>. Thẻ dài thì cuộn bên trong thẻ."),
     ("Dòng thời gian", "nhìn tổng thể: làn CLIP và làn NHẠC. <b>Kéo một khối clip</b> sang trái / phải để đổi thứ tự trong bảng (Ctrl+Z để quay lại); <b>kéo một khối bài nhạc</b> để đổi thứ tự playlist (đang ngẫu nhiên thì app hỏi chuyển sang theo thứ tự). "
-                       "<b>Nhạc chạy từ clip nào</b>: dòng <b>♪ Nhạc chạy từ clip [5 ▾] tới [hết video ▾] · bài đầu [Bài 1 ▾]</b> ngay trên dòng thời gian, “Clip 5” là khối thứ 5 trên dòng thời gian (kể cả khi bảng lặp cả chuỗi). "
-                       "Khỏi đếm số: <b>chuột phải khối clip</b> → <i>Nhạc bắt đầu từ clip này</i> / <i>Nhạc dừng ở hết clip này</i>, "
+                       "<b>Nhạc chạy từ clip nào</b>: chọn ở đầu trang Nhạc (dòng <b>♪ Nhạc chạy từ clip … tới … · bài đầu …</b>). "
+                       "Ngay trên dòng thời gian: <b>chuột phải khối clip</b> → <i>Nhạc bắt đầu từ clip này</i> / <i>Nhạc dừng ở hết clip này</i>, "
                        "hoặc kéo <b>mép đầu (♪) / mép cuối</b> dải nhạc trên làn NHẠC — tự hít vào ranh giới clip. "
                        "Xem như Premiere: <b>Ctrl + lăn chuột</b> để phóng to / thu nhỏ quanh con trỏ, nút <b>− / + / Vừa khung</b>; "
                        "<b>lăn chuột</b> (hoặc Shift + lăn), kéo chỗ trống, kéo bằng <b>nút giữa chuột</b> hoặc kéo <b>thanh cuộn</b> "
@@ -271,23 +293,37 @@ topic("video", "Làm video", "film", "Trang Video: clip & số lần loop", hero
 <li><b>Ô tick</b> đầu dòng: bật / tắt clip (phím <span class="k">Ctrl+Space</span> cho các dòng đang chọn). File mới thêm chưa tick; ô <b>Chọn tất cả</b> chọn / bỏ chọn cả bảng.</li>
 <li><b>Bấm đúp tên file</b> để xem clip. <b>Chuột phải</b> một dòng: Mở / Xem thử file, Hiện trong Explorer, Chọn đoạn lấy…,
 Nhân bản dòng, Xen kẽ clip nền…, Tạo bản lặp xuôi–ngược…, Bật / Tắt, Đưa lên / xuống, Xoá.</li>
-<li><b>Xem thử nối</b> (hàng <i>Cắt đoạn &amp; hoà hình ▾</i>): xuất nhanh clip đang chọn phát 2 lần rồi sang clip kế, để xem crossfade có mượt không.</li>
+<li><b>Ghim / clip mở đầu</b>: bấm <b>📌</b> / <b>★</b> trên dòng (đang bôi đen nhiều dòng thì áp cho cả các dòng đó) — chuột phải vẫn có các lệnh này.</li>
+<li><b>Xem thử nối</b> (thanh <i>Dòng đã chọn</i>): xuất nhanh clip đang chọn phát 2 lần rồi sang clip kế, để xem crossfade có mượt không.</li>
 <li><b>Chỗ nối bị giật</b>: clip lặp nhiều lần mà khung cuối khác hẳn khung đầu thì ô <b>Nối loop</b> hiện màu cam và hiện dải <i>Lặp lại sẽ thấy giật ở chỗ nối</i> — app chỉ đề xuất, bạn chọn: <b>Hoà 1 s ở chỗ nối</b>, <b>Xuôi–ngược…</b>, <b>Xem thử</b> hoặc <b>Để sau</b>.</li>
 <li><b>Lặp xuôi–ngược</b> (chuột phải → <i>Tạo bản lặp xuôi–ngược</i>): tạo file <code>…_XuoiNguoc.mp4</code> cạnh file gốc — clip chạy xuôi rồi chạy ngược nên mỗi lần lặp nối khớp từng khung (hợp với khói, nước, lửa, mây). Tiếng phần sau phát ngược: clip có lời nói thì nên tắt tiếng gốc. <span class="k">Ctrl+Z</span> quay lại file cũ.</li>
 <li>Clip khác độ phân giải / fps: không sao, app tự chuẩn hoá (thông tin hiện màu cam).</li>
 <li>Làm sai? <span class="k">Ctrl+Z</span> để quay lại.</li>
 </ul>
-<h2>Thẻ Khung hình</h2>""" + examples([
-    ("Clip khác tỉ lệ", "<b>Viền đen</b> (giữ nguyên tỉ lệ) · <b>Nền mờ</b> (đẹp cho clip dọc) · <b>Cắt</b> cho đầy khung · <b>Kéo giãn</b>. "
-     "Chọn Cắt thì có thêm ô <b>Khi cắt, giữ</b>: phần giữa / bên trái (phía trên) / bên phải (phía dưới). "
-     "Khung xuất khác tỉ lệ clip (vd Vuông 1:1 hay Dọc 9:16 với clip ngang) mà đang Viền đen: trang Video hiện dải "
-     "gợi ý có <b>ảnh xem trước từng cách</b> — bấm ảnh để chọn."),
-    ("Ảnh tĩnh", "mỗi ảnh hiện bao nhiêu giây một lần phát (mặc định 8 giây)"),
-    ("Mờ dần cuối video", "hình và tiếng nhỏ dần ở cuối (mặc định 3 giây)")], ("Mục", "Chọn được")) + """
+<h2>Thẻ Khung hình: khung xuất ở một chỗ</h2>
+<table width="100%" cellspacing="0" cellpadding="0"><tr><td width="40%" align="center">""" + img(
+    "frame", "Khung xuất 1:1 với clip ngang: ô xem trước cho thấy từng cách lấp khung.") + """</td><td>""" + legend([
+    ("Tỉ lệ", "<b>16:9</b> (YouTube) · <b>9:16</b> (Shorts, TikTok, Reels) · <b>1:1</b> (vuông) · <b>4:5</b> (bài đăng Facebook / "
+              "Instagram) · <b>Theo clip đầu</b> (khung bằng đúng cỡ clip đầu tiên)."),
+    ("Cỡ", "<b>720 · 1080 · 2K · 4K</b> = cạnh ngắn của khung. Ví dụ 1:1 + 1080 = 1080×1080, 9:16 + 1080 = 1080×1920, "
+           "4:5 + 1080 = 1080×1350. Bên cạnh ghi cỡ thật. Chọn Theo clip đầu thì không cần chọn cỡ."),
+    ("Dòng so với clip gốc", "ghi khung / fps sẽ xuất so với clip phát nhiều nhất; lệch thì bấm <b>Theo clip gốc</b> để đặt "
+                             "bằng clip gốc (cả khung hình/giây ở trang Xuất)."),
+    ("Cách lấp khung", "clip khác tỉ lệ khung xuất: <b>Viền đen</b> (giữ nguyên hình) · <b>Nền mờ</b> (đẹp cho clip dọc / ngang "
+                       "trong khung khác) · <b>Cắt · giữa</b> · <b>Cắt · giữ trái/trên</b> · <b>Cắt · giữ phải/dưới</b> · "
+                       "<b>Kéo giãn đầy khung</b> (hình bị méo)."),
+    ("Ô xem trước", "có clip khác tỉ lệ thì hiện ngay dưới ô chọn: mỗi ô là một khung hình thật của clip đó — "
+                    "<b>bấm ô để chọn</b>. Mọi clip đã đúng tỉ lệ thì chỉ ghi <i>Mọi clip đúng tỉ lệ khung — chưa cần lấp khung</i>.")]) + """</td></tr></table>""" + examples([
+    ("Mỗi ảnh tĩnh hiện", "mỗi ảnh hiện bao nhiêu giây một lần phát (mặc định 8 giây)"),
+    ("Mờ dần cuối video", "hình và tiếng nhỏ dần ở cuối (mặc định 3 giây)")], ("Mục", "Chọn được")) + box(
+    "tip", "Trang Xuất chỉ ghi một dòng tóm tắt, ví dụ <b>Khung 1080×1080 (1:1) · Nền mờ</b>, kèm nút <b>Đổi</b> — bấm là về "
+           "đúng thẻ này. Khung xuất khác tỉ lệ clip mà đang Viền đen: trên bảng clip hiện dải gợi ý có ảnh xem trước, "
+           "bấm ảnh để chọn hoặc <b>Để sau</b>.") + """
 <h2>Thẻ Tiếng</h2>""" + examples([
     ("Tiếng gốc clip", "<b>Giữ, trộn với nhạc</b> (mặc định) · <b>Chỉ tiếng gốc, không dùng nhạc</b> · <b>Tắt</b>"),
-    ("Lọc tạp âm", "<b>Tắt</b> · <b>Nhẹ</b> (bớt ù, gió) · <b>Vừa — giống mẫu Premiere</b> · <b>Mạnh</b> (giữa các tiếng "
-                   "bước chân câm hẳn) — lọc gió, ù nền trong tiếng gốc clip khi xuất")], ("Mục", "Chọn được")) + box(
+    ("Lọc tiếng gốc clip", "<b>Tắt</b> · <b>Nhẹ</b> (bớt ù, gió) · <b>Vừa — giống mẫu Premiere</b> · <b>Mạnh</b> (sạch hẳn) "
+                           "— lọc gió, ù nền trong tiếng gốc clip khi xuất. Muốn lọc riêng một file video thì dùng "
+                           "<b>Lọc tạp âm file…</b> ở thanh bên.")], ("Mục", "Chọn được")) + box(
     "tip", "Độ to của nhạc / tiếng gốc chỉnh ở <a href='topic:tron'>Bảng trộn âm</a> (nút <i>Chỉnh âm lượng ở Bảng trộn âm…</i>)."))
 
 topic("xenke", "Làm video", "repeat", "Xen kẽ clip nền", hero(
@@ -390,19 +426,22 @@ topic("dodai", "Làm video", "clock", "Độ dài video", hero(
 <li><b>Lặp lại cả chuỗi</b>: V1→V6 rồi lại V1→V6… Ô <i>Mỗi lượt lặp lại xáo thứ tự mới</i> bật sẵn — bỏ tick nếu muốn lượt nào cũng y hệt.</li>
 <li><b>Tăng số lần phát của clip tick “Tự giãn”</b>: phát một chuỗi, chỉ các clip được tick dài ra cho đủ giờ.</li>
 <li><b>Cắt chính xác đúng thời lượng đích (kèm mờ dần)</b> — bật sẵn: cắt phần dư cho tròn (ví dụ đúng 3:00:00).</li>
-<li><b>Thứ tự clip</b>: theo bảng hoặc ngẫu nhiên. Chọn <b>Ngẫu nhiên</b> thì ngay trên bảng clip hiện dải tím <b>Thứ tự sẽ xuất</b>
+<li><b>Thứ tự clip</b>: theo bảng hoặc ngẫu nhiên. Chọn <b>Ngẫu nhiên</b> thì dòng trạng thái trên bảng clip ghi
+<i>Ngẫu nhiên (mầm 1)</i> và có nút <b>Trộn lại</b> (ra thứ tự khác). Bấm <b>Xem thứ tự</b> để thấy <b>thứ tự sẽ xuất</b>
 (1. … → 2. … → …) — xuất ra đúng thứ tự đó. Nhiều clip (40–50): bấm <b>Xem đủ thứ tự…</b> mở cửa sổ riêng, mỗi clip một dòng
-có ảnh xem trước, số lần, phát lúc mấy phút. <b>Trộn lại</b>: ra thứ tự khác · <b>Dùng thứ tự này</b>: chép thứ tự vào bảng để sửa tay
+có ảnh xem trước, số lần, phát lúc mấy phút. <b>Dùng thứ tự này</b>: chép thứ tự vào bảng để sửa tay
 tiếp (Ctrl+Z quay lại). <b>Số mầm</b> giữ kết quả ngẫu nhiên giống hệt bản xem trước.</li>
-<li><b>Ghim clip khi trộn ngẫu nhiên</b>: chuột phải một dòng → <b>Ghim / bỏ ghim chỗ này khi trộn ngẫu nhiên</b>. Clip ghim
+<li><b>Ghim clip khi trộn ngẫu nhiên</b>: bấm <b>📌</b> trên dòng (hoặc chuột phải → <b>Ghim / bỏ ghim chỗ này khi trộn ngẫu
+nhiên</b>). Đang để <i>Theo thứ tự trong bảng</i> vẫn ghim được, nhưng chỉ có tác dụng khi chuyển sang Ngẫu nhiên. Clip ghim
 luôn phát đúng chỗ của nó trong bảng (thứ mấy trong các dòng đang bật — dòng phụ ghi <i>Ghim · vị trí 3</i>), các clip khác
 xáo quanh; lượt lặp nào cũng giữ. Muốn ở <b>đầu</b>: dòng 1 · <b>cuối</b>: dòng cuối · chỗ khác: kéo dòng lên / xuống. Ghim được
 nhiều dòng.</li>
-<li><b>Mỗi bản một clip mở đầu riêng</b>: chuột phải từng clip → <b>Đánh dấu / bỏ đánh dấu clip mở đầu</b> (ví dụ A, B, C —
+<li><b>Mỗi bản một clip mở đầu riêng</b>: bấm <b>★</b> trên từng dòng (hoặc chuột phải → <b>Đánh dấu / bỏ đánh dấu clip mở
+đầu</b>), ví dụ A, B, C (
 thứ tự đánh dấu là thứ tự dùng; dòng phụ ghi <i>Mở đầu · 1/3</i>). Thêm vào hàng đợi → <b>Thêm nhiều bản</b>: số bản tự đặt
 bằng số clip mở đầu, bản 1 mở đầu A, bản 2 mở đầu B…, phía sau (cả B, C) trộn ngẫu nhiên; nhiều bản hơn thì quay vòng.
 <b>Trộn bản mới</b> cũng chuyển sang clip mở đầu kế tiếp. Hàng đợi ghi <i>mở đầu: tên clip</i>.</li>
-<li><b>Xem chi tiết từng lượt phát</b>: liệt kê từng lượt phát clip nào, bao nhiêu lần.</li>
+<li><b>Xem thứ tự</b> (trên dòng trạng thái): liệt kê từng lượt phát clip nào, bao nhiêu lần.</li>
 </ul>""" + box("tip", "Thanh trên cùng luôn hiện <b>Tổng</b> thời lượng. Chip vàng là có lưu ý — rê chuột lên để đọc.") + box(
     "warn", "Video / file nhạc dài tối đa <b>48 giờ</b>, mỗi clip phát tối đa <b>99.999 lần</b>. Gõ quá mức thì app tự đưa về mức tối đa."))
 
@@ -420,7 +459,7 @@ rồi bấm <i>Đặt điểm đầu tại đây</i> / <i>Đặt điểm cuối 
 <b>Cạnh nhau</b>, <b>Nhấp nháy đầu ↔ cuối</b> (đổi qua lại như lúc loop, chỗ nào nhảy là chỗ nối giật), <b>Chỗ khác nhau</b>
 (đen = giống, sáng = khác). Kèm điểm <b>Giống nhau %</b>: từ 95% trở lên là nối gần như không thấy; thấp hơn thì chỉnh điểm
 đầu / cuối hoặc đặt <b>Nối loop</b> 0.5–1 giây.</li>
-<li>Đang chọn nhiều dòng: tick <b>Áp dụng cho cả N clip đang chọn</b>. Hoặc bôi đen các dòng → <i>Cắt đoạn &amp; hoà hình ▾</i> → Áp dụng cắt.</li>
+<li>Đang chọn nhiều dòng: tick <b>Áp dụng cho cả N clip đang chọn</b>. Hoặc bôi đen các dòng → thanh <i>Dòng đã chọn</i>, hàng <b>Cắt đoạn</b> → <b>Áp dụng cắt</b>.</li>
 </ul>
 <h2>Crossfade (hoà hình)</h2>""" + examples([
     ("Nối loop", "hoà hình giữa các lần loop của <b>chính clip đó</b> (che chỗ nối bị giật)"),
@@ -461,17 +500,18 @@ topic("nhac", "Âm thanh", "music", "Trang Nhạc: playlist", hero(
     ("Playlist", "kéo thả bài hoặc cả thư mục nhạc. Bỏ tick bài không dùng. <b>Số lần/lượt</b> = bài đó phát mấy lần mỗi lượt playlist. Bấm đúp tên bài để nghe."),
     ("Đoạn nghe", "bài hát không phát từ đầu bài: <b>bấm đúp ô Thời lượng</b> (hoặc chuột phải bài → <i>Chọn đoạn nghe</i>) → "
                   "<b>Bỏ đầu</b> (vd 0:30 intro) / <b>Bỏ cuối</b>. Bài có đoạn nghe hiện ✂ trước thời lượng."),
-    ("Nhạc chạy từ clip nào", "dòng <b>♪ Nhạc chạy từ clip … tới … · bài đầu …</b> ngay trên dòng thời gian (ví dụ bài 1 "
-                              "vào từ clip 5: chọn <i>5</i> và <i>Bài 1</i>). Nhanh hơn: chuột phải khối clip trên dòng thời gian → "
+    ("Nhạc chạy từ clip nào", "dòng <b>♪ Nhạc chạy từ clip … tới … · bài đầu …</b> ở đầu trang Nhạc (ví dụ bài 1 vào từ "
+                              "clip 5: chọn <i>5</i> và <i>Bài 1</i>; “clip 5” là khối thứ 5 trên dòng thời gian). Nhanh hơn: chuột phải khối clip trên dòng thời gian → "
                               "<i>Nhạc bắt đầu từ clip này</i> / <i>Nhạc dừng ở hết clip này</i>, hoặc kéo mép dải nhạc."),
     ("Âm lượng %", "to / nhỏ <b>riêng từng bài</b>: bấm đúp để sửa, hoặc bôi đen nhiều bài → chuột phải → <i>Đặt âm lượng bài đang chọn…</i>. "
                    "Cột <b>Độ to gốc</b> cho biết bài nào vốn to / nhỏ hơn."),
-    ("Lịch phát dự kiến", "bài nào phát lúc mấy giờ — chính là YouTube Chapters."),
-    ("Bảng trộn âm", "độ to của nhạc, tiếng gốc clip, từng lớp tiếng nền + <b>Nghe thử 20 giây</b> (xem chủ đề Bảng trộn âm).")]) + """
+    ("Lịch phát dự kiến", "bài nào phát lúc mấy giờ — chính là YouTube Chapters.")]) + """
+<p>Kéo xuống cuối trang Nhạc là <b>Bảng trộn âm</b>: độ to của nhạc, tiếng gốc clip, từng lớp tiếng nền + <b>Nghe thử 20
+giây</b> (xem chủ đề <a href='topic:tron'>Bảng trộn âm</a>).</p>
 <h2>Cột phải còn có</h2>
 <ul>
 <li><b>Thứ tự phát</b>: theo bảng · ngẫu nhiên · <b>ngẫu nhiên không lặp bài liền nhau</b>.</li>
-<li><b>Ghim bài</b> (chuột phải → Ghim): bài ghim luôn có trong file, kể cả khi file ngắn hơn cả playlist.</li>
+<li><b>Ghim bài</b>: bấm <b>📌</b> trên dòng bài (hoặc chuột phải → Ghim): bài ghim luôn có trong file, kể cả khi file ngắn hơn cả playlist.</li>
 <li><b>Nâng cao ▾</b>: crossfade giữa bài (mặc định 3 giây), <b>khoảng lặng giữa bài</b>, to dần đầu (2 giây) / nhỏ dần cuối (5 giây),
 <b>chuẩn hoá độ to</b> mặc định -14 LUFS (chuẩn YouTube; đổi được từ -30 đến -5) để các bài to đều nhau. Bài / clip gần như
 im lặng (từ -40 LUFS trở xuống: gió, tiếng phòng) thì giữ nguyên, không kéo to tiếng ồn nền.</li>
@@ -483,7 +523,8 @@ topic("tron", "Âm thanh", "sliders", "Bảng trộn âm & nghe thử", hero(
     (("Mở Bảng trộn âm", "app:mixer"),)) + """<table width="100%" cellspacing="0" cellpadding="0"><tr>
 <td width="46%" align="center">""" + img("mixer") + """</td><td>""" + legend([
     ("Tiếng gốc clip: 3 nút", "<b>Giữ tiếng gốc + nhạc</b> · <b>Chỉ tiếng gốc</b> · <b>Tắt tiếng gốc</b> — chọn ngay ở đây (trang "
-                              "Video đổi theo). Dòng bên dưới ghi clip nào có tiếng."),
+                              "Video đổi theo). Ngay dưới: <b>Lọc tiếng gốc clip</b> Tắt · Nhẹ · Vừa · Mạnh (giống thẻ Tiếng "
+                              "ở trang Video), rồi dòng ghi clip nào có tiếng."),
     ("Tự cân độ to tiếng gốc", "bật sẵn: app đo độ to từng clip rồi đưa về cùng mức với nhạc, nên clip to / nhỏ khác nhau "
                                "không còn chênh và <b>100% + 100% nghe ngang nhau</b>."),
     ("Chọn nhanh", "<b>Nhạc là chính</b> (100 / 35) · <b>Cân bằng</b> (100 / 100) · <b>Tiếng gốc là chính</b> (30 / 100). Dòng "
@@ -562,16 +603,19 @@ topic("xemtruoc", "Xuất file", "play", "Trình phát: xem trước video", her
 topic("xuat", "Xuất file", "export", "Trang Xuất & dung lượng", hero(
     "Trang Xuất", "Chọn chất lượng, xem trước dung lượng file, chọn nơi lưu rồi xuất (hoặc thêm vào hàng đợi).",
     (("Mở trang Xuất", "app:export"),)) + img("export") + legend([
-    ("Định dạng &amp; chất lượng", "độ phân giải (theo clip đầu tiên, 720p, 1080p, 2K, 4K, dọc 9:16 cho Shorts / TikTok, vuông 1:1), chất lượng hình, <b>Bitrate hình</b> (tự đặt số Mbps, mức YouTube, hoặc số GB tối đa — dòng gợi ý bên dưới ghi sẵn số Mbps hợp với độ phân giải). "
+    ("Định dạng &amp; chất lượng", "chất lượng hình, <b>Bitrate hình</b> (tự đặt số Mbps, mức YouTube, hoặc số GB tối đa — dòng gợi ý bên dưới ghi sẵn số Mbps hợp với khung xuất). "
                                     "<i>Tuỳ chọn nâng cao ▾</i>: chuẩn nén H.264 / H.265, khung hình / giây, bộ mã hoá, âm thanh AAC 192 (nhanh) / 320."),
+    ("Khung xuất", "một dòng tóm tắt, ví dụ <b>Khung 1080×1080 (1:1) · Nền mờ</b>. Muốn đổi tỉ lệ, cỡ hay cách lấp khung: "
+                   "bấm <b>Đổi</b> → app mở trang Video, thẻ <a href='topic:video'>Khung hình</a>."),
     ("Dự đoán dung lượng", "tự cập nhật khi đổi cấu hình — app mã hoá thử vài giây để tính, sai số thường dưới 10%."),
     ("Nơi lưu &amp; file kèm", "thư mục lưu, tên file (để trống = tên dự án + ngày giờ), mỗi video một thư mục riêng, file mốc thời gian, tracklist, bản sao dự án."),
     ("Bắt đầu xuất", "xuất ngay dự án đang mở. Đang xuất có nút <b>Huỷ xuất</b>; xong thì <b>Hiện file vừa xuất</b>. File cùng tên đã có thì app hỏi ghi đè."),
-    ("Thêm vào hàng đợi", "xếp dự án này vào hàng đợi để xuất nhiều video liền nhau (xem chủ đề Hàng đợi)."),
-    ("Hàng đợi", "danh sách việc chờ xuất; chuột phải mục lỗi → Chạy lại.")]) + """
-<h2>Độ phân giải &amp; khung hình/giây: nên để bằng clip gốc</h2>""" + box(
-    "tip", "Đổi độ phân giải / fps là <b>làm lại từng khung hình</b>, không chỉ đổi thông tin file. Ngay dưới ô "
-           "<b>Độ phân giải</b> app ghi so với clip gốc (clip phát nhiều nhất); lệch thì bấm <b>Theo clip gốc</b>.") + legend([
+    ("Thêm vào hàng đợi", "xếp dự án này vào hàng đợi để xuất nhiều video liền nhau. Ngay dưới có dòng nhỏ "
+                          "<b>Hàng đợi: 3 chờ — Xem</b>: bấm để sang trang <a href='topic:hangdoi'>Hàng đợi</a>.")]) + """
+<h2>Cỡ khung &amp; khung hình/giây: nên để bằng clip gốc</h2>""" + box(
+    "tip", "Đổi cỡ khung / fps là <b>làm lại từng khung hình</b>, không chỉ đổi thông tin file. Ở trang Video › thẻ "
+           "<b>Khung hình</b>, ngay dưới ô <b>Cỡ</b> app ghi so với clip gốc (clip phát nhiều nhất); lệch thì bấm "
+           "<b>Theo clip gốc</b>.") + legend([
     ("Lớn hơn clip gốc", "ví dụ clip 1080p xuất 2K: hình to ra nhưng <b>không nét thêm</b>, file nặng gấp ~1,8 lần. "
                          "(Mẹo YouTube: bản 2K được YouTube nén tốt hơn — chỉ chọn khi cố ý, nhớ hạ Bitrate hình.)"),
     ("Nhỏ hơn clip gốc", "ví dụ 4K xuất 1080p: file nhẹ hơn, vẫn nét."),
@@ -579,7 +623,7 @@ topic("xuat", "Xuất file", "export", "Trang Xuất & dung lượng", hero(
     ("fps thấp hơn clip gốc", "bỏ bớt khung: chuyển động kém mượt hơn chút."),
     ("Chất lượng thật", "do <b>Chất lượng hình ảnh</b> và <b>Bitrate hình</b> quyết định — mỗi đoạn luôn được nén lại một lần.")]) + """
 <h2>Video loop nặng? Làm nhẹ theo thứ tự hiệu quả</h2>""" + steps([
-    ("Hạ độ phân giải", "2K → 1080p nhẹ hơn khoảng 2 lần, YouTube vẫn nét."),
+    ("Hạ cỡ khung", "trang Video › thẻ Khung hình → <b>Cỡ</b>: 2K → 1080 nhẹ hơn khoảng 2 lần, YouTube vẫn nét."),
     ("Dùng H.265", "nhẹ hơn khoảng 20–40% (Tuỳ chọn nâng cao)."),
     ("Tiết kiệm dung lượng", "mức chất lượng nhẹ nhất, vẫn đẹp khi xem YouTube."),
     ("Hạ bitrate", "ô <b>Bitrate hình</b> → <b>Tự đặt bitrate</b> rồi gõ số Mbps (ví dụ 2K: 16 → 10 Mbps). Mỗi 1 Mbps ≈ 450 MB mỗi giờ video.")]) + box(
@@ -588,42 +632,57 @@ topic("xuat", "Xuất file", "export", "Trang Xuất & dung lượng", hero(
     "warn", "Đừng mở file đang xuất bằng trình xem khác, đừng xoá clip / nhạc gốc khi đang xuất."))
 
 topic("hangdoi", "Xuất file", "queue", "Hàng đợi (xuất qua đêm)", hero(
-    "Hàng đợi", "Xếp nhiều dự án rồi để máy xuất lần lượt, ví dụ chạy qua đêm.", (("Mở trang Xuất", "app:export"),)) + steps([
+    "Hàng đợi", "Xếp nhiều dự án rồi để máy xuất lần lượt, ví dụ chạy qua đêm. Thanh bên → Hàng đợi (số trong ngoặc là "
+    "số mục đang chờ).", (("Mở trang Hàng đợi", "app:queue"), ("Mở trang Xuất", "app:export"))) + steps([
     ("Làm xong 1 video", "trang Video xếp bảng (Thư viện mẫu… → Dùng mẫu này). Tên file tự gợi ý <b>Tập 33</b> khi file "
                          "đặt kiểu 33_…; muốn tên khác thì gõ ở trang Xuất."),
     ("Thêm vào hàng đợi", "app hỏi <b>tên mục</b> (cũng là tên file) — điền sẵn tên tự tăng (<i>Tập 33</i>, <i>Bản trộn "
                           "2</i>…), Enter là xong. Rồi app báo đã thêm gì, lưu ở đâu và hỏi bước tiếp."),
-    ("Trộn tiếp cùng bộ clip", "<b>Trộn bản mới (giữ nguyên clip)</b>: bảng clip (cả clip ghim) và mọi cài đặt giữ nguyên, "
-                               "app chỉ đổi số mầm và tên rồi báo rõ đổi gì — xem dải Thứ tự sẽ xuất, ưng thì Thêm. "
-                               "<b>Thêm nhiều bản trộn khác nhau</b>: chọn số bản (ví dụ 5), app thêm luôn, mỗi bản một thứ tự, "
-                               "tên tự tăng. Bảng đang để <i>Theo thứ tự trong bảng</i> thì app hỏi chuyển sang "
-                               "<b>Ngẫu nhiên</b> (không thì các bản giống hệt nhau)."),
+    ("Trộn tiếp cùng bộ clip", "<b>Trộn bản mới</b>: giữ bảng clip và cài đặt, chỉ đổi số mầm và tên. "
+                               "<b>Thêm nhiều bản trộn khác nhau</b>: chọn số bản, app thêm luôn."),
     ("Tập khác clip", "<b>Video mới, bảng trống</b>: bảng clip và tên file để trống, giữ intro / outro, nhạc, cài đặt xuất. "
                       "Mỗi mục giữ đúng nội dung lúc thêm, sửa bảng sau đó không ảnh hưởng."),
-    ("Chạy hàng đợi", "xuất lần lượt từ trên xuống. Muốn thì vào Cài đặt tick Tắt máy khi xong.")]) + legend([
-    ("Biết trong hàng đợi có gì", "mỗi dòng ghi <b>Tên file</b> và <b>Nội dung</b> (tập, tình huống, số dòng, số mầm, độ "
-                                  "dài). Bấm vào một mục: hiện <b>Thứ tự phát</b> của bản đó (bản trộn) hoặc vài dòng đầu "
-                                  "của bảng, khung hình, intro / outro, nhạc, nơi lưu."),
-    ("Sửa mục đã thêm", "chọn mục → <b>Sửa mục này</b> (hoặc nháy đúp): mục mở lại ở trang Video, nút Thêm đổi thành "
+    ("Chạy hàng đợi", "trang Hàng đợi → <b>Chạy hàng đợi</b>, xuất lần lượt từ trên xuống.")]) + """
+<h2>Trang Hàng đợi</h2>""" + img("queue", "Trang Hàng đợi khi đang chạy: mục đã xong, mục lỗi, mục đang chờ.") + legend([
+    ("Hàng nút", "chọn một mục trong bảng rồi bấm: <b>Sửa mục</b> · <b>Đổi tên</b> · <b>Chạy lại</b> · <b>Mở thư mục</b> · "
+                 "<b>Lên</b> · <b>Xuống</b> · <b>Xoá</b>, và <b>Xuất hàng loạt…</b> để thêm cả loạt video từ thư mục. Nút nào chưa "
+                 "dùng được thì mờ — rê chuột để biết vì sao (ví dụ chưa chọn mục, mục đang xuất)."),
+    ("Bảng mục", "mỗi dòng một video sẽ xuất: <b>Tên file</b>, <b>Nội dung</b> (tập, tình huống, số dòng, số mầm, độ dài), "
+                 "<b>Trạng thái</b> (Đang chờ · ~5 phút, Xong, Lỗi…). Nháy đúp = Sửa mục, F2 = Đổi tên, chuột phải vẫn có các lệnh."),
+    ("Chi tiết mục", "bấm vào một mục: <b>Thứ tự phát</b> của bản đó (bản trộn) hoặc vài dòng đầu của bảng, khung hình, "
+                     "intro / outro, nhạc, nơi lưu; mục lỗi ghi lý do."),
+    ("Đang chạy", "thanh tiến trình và việc đang làm ngay trên trang (chạy mục mới không kéo sang trang khác). "
+                  "<b>Dừng ngay</b>: dừng video đang xuất và cả hàng đợi. <b>Xem nhật ký</b> mở nhật ký ở trang Xuất."),
+    ("Chạy / tạm dừng", "<b>Chạy hàng đợi (N)</b> · <b>Tạm dừng sau video này</b> (xong video đang làm thì dừng, không bỏ dở) · "
+                        "<b>Dọn mục đã xong</b> (bỏ mục xong / lỗi / đã huỷ khỏi danh sách).")]) + """
+<h2>Việc hay làm</h2>""" + examples([
+    ("Nhiều bản trộn", "<b>Trộn bản mới (giữ nguyên clip)</b>: bảng clip (cả clip ghim) và mọi cài đặt giữ nguyên, app chỉ "
+                       "đổi số mầm và tên rồi báo rõ đổi gì — bấm Xem thứ tự để xem, ưng thì Thêm. <b>Thêm nhiều bản trộn "
+                       "khác nhau</b>: chọn số bản (ví dụ 5), mỗi bản một thứ tự, tên tự tăng. Bảng đang để <i>Theo thứ tự "
+                       "trong bảng</i> thì app hỏi chuyển sang <b>Ngẫu nhiên</b> (không thì các bản giống hệt nhau)."),
+    ("Tắt máy khi xong", "Cài đặt → tick <b>Tắt máy khi chạy xong hàng đợi</b> (có 2 phút để huỷ; mỗi lần mở app phải tick lại)."),
+    ("Sửa mục đã thêm", "chọn mục → <b>Sửa mục</b> (hoặc nháy đúp): mục mở lại ở trang Video, nút Thêm vào hàng đợi đổi thành "
                         "<b>Cập nhật “Tập 33”</b> — bấm là lưu vào đúng mục đó, không tạo mục mới."),
-    ("Đổi tên mục", "chọn mục chưa xuất → <b>Đổi tên</b> (hoặc chuột phải → Đổi tên…, phím F2): đổi tên file sẽ xuất "
+    ("Đổi tên mục", "chọn mục chưa xuất → <b>Đổi tên</b> (hoặc phím F2): đổi tên file sẽ xuất "
                     "(cả tên thư mục riêng). Trùng tên mục / file khác thì app báo."),
+    ("Chạy lại", "chỉ dùng cho mục <b>Lỗi</b> hoặc <b>Đã huỷ</b>: đặt về Đang chờ để xuất lại. Mục đã xong không chạy lại "
+                 "(không ghi đè file đã giao)."),
     ("Lỡ thêm trùng", "thêm một video giống hệt mục đang chờ (cùng clip, số lần phát, intro / outro, cùng số mầm khi trộn "
                       "ngẫu nhiên) thì app hỏi lại. Bản trộn khác số mầm là bản khác, không hỏi."),
     ("Thư mục lưu", "ô <b>Mỗi video một thư mục riêng</b> (trang Xuất, bật sẵn): <i>Thư mục lưu › Tập 33 › Tập 33.mp4</i> "
-                    "kèm file mốc thời gian. Tắt: mọi file nằm chung một thư mục. Nút <b>Mở thư mục</b> ở chi tiết mục."),
+                    "kèm file mốc thời gian. Tắt: mọi file nằm chung một thư mục. Nút <b>Mở thư mục</b> mở đúng chỗ của mục đang chọn."),
     ("Đang Xuất ngay mà thêm mục", "được — xuất xong app hỏi <i>Chạy hàng đợi luôn?</i>."),
-    ("Giờ xong", "trên hàng đợi ghi <b>Còn 3 video · ~25 phút · xong khoảng 23:40</b>; mỗi mục đang chờ ghi ước tính. App tự "
+    ("Giờ xong", "đầu trang Hàng đợi ghi <b>Còn 3 video · ~25 phút · xong khoảng 23:40</b>; mỗi mục đang chờ ghi ước tính. App tự "
                  "đo tốc độ máy sau mỗi lần xuất nên càng dùng càng sát."),
-    ("Tạm dừng / chạy tiếp", "đang chạy hàng đợi bấm <b>Tạm dừng sau video này</b>: xong video đang làm thì dừng (không bỏ "
-                             "dở). Bấm <b>Chạy hàng đợi</b> để chạy tiếp."),
-    ("Thông báo", "hàng đợi xong thì Windows hiện thông báo ở góc màn hình — đi đâu cũng biết.")]) + """
+    ("Thông báo", "hàng đợi xong thì Windows hiện thông báo ở góc màn hình — đi đâu cũng biết.")], ("Việc", "Cách làm")) + """
 <ul>
 <li>Máy <b>không tự ngủ</b> khi đang xuất (màn hình vẫn tắt bình thường).</li>
 <li>Tên file trùng tự thêm <code>_2</code>, <code>_3</code>. Đóng app giữa chừng: mục đang dở quay về <b>Chờ</b> — mở lại app và bấm
 <b>Chạy hàng đợi</b> để chạy tiếp.</li>
-<li>Chuột phải mục <b>Lỗi / Đã huỷ</b> → <i>Chạy lại</i>. Nút ↑ ↓ để đổi thứ tự, <i>Xoá mục chọn</i>, <i>Dọn mục đã xong</i> để gọn danh sách.</li>
-<li>Nút <b>Xuất hàng loạt…</b> cạnh hàng đợi: thêm cả loạt video một lúc (xem chủ đề <a href='topic:hangloat'>Xuất hàng loạt</a>).</li>
+<li>Hàng đợi trống: trang ghi <i>Thêm dự án đang làm ở trang Xuất, hoặc Xuất hàng loạt từ thư mục</i> kèm hai nút
+<b>Sang trang Xuất</b> · <b>Xuất hàng loạt…</b> (xem chủ đề <a href='topic:hangloat'>Xuất hàng loạt</a>).</li>
+<li>Sau khi bấm <b>Thêm vào hàng đợi</b>, hộp báo đã thêm có nút <b>Xem hàng đợi</b> (sang trang Hàng đợi) và
+<b>Ở lại trang Xuất</b>.</li>
 </ul>""")
 
 topic("hangloat", "Xuất file", "folder", "Xuất hàng loạt theo thư mục", hero(
@@ -664,15 +723,18 @@ Nhac-can-lam\\                 ← thư mục cha
                                   "Thời lượng mục tiêu 3 giờ → video nào cũng dài 3:00:00. Dòng chữ cạnh ô nói rõ kết quả."),
     ("Cách xếp clip", "giống 2 nút ở trang Video: <b>Xen kẽ clip nền</b> (một clip nền xen giữa các cảnh) hoặc "
                       "<b>Xếp lần lượt</b> (Loop1 → Loop2 … mỗi cái lặp N lần). Kiểu Chỉ nhạc không có ô này."),
-    ("Âm lượng", "Nhạc / Tiếng gốc clip / từng lớp tiếng nền cho cả loạt (mặc định theo Bảng trộn âm của dự án)."),
-    ("Danh sách", "mỗi dòng một video. Bỏ tick dòng nào thì video đó không được thêm. Chuột phải → "
-                  "<b>Chỉnh âm lượng video này…</b> để một video to / nhỏ khác."),
+    ("Âm lượng", "Nhạc / Tiếng gốc clip / từng lớp tiếng nền cho cả loạt (mặc định theo Bảng trộn âm của dự án). "
+                 "Bấm chọn một video rồi bấm <b>Âm lượng riêng…</b> để video đó to / nhỏ khác cả loạt."),
+    ("Danh sách", "mỗi dòng một video. Bỏ tick dòng nào thì video đó không được thêm. Chuột phải cũng có "
+                  "<b>Chỉnh âm lượng video này…</b>."),
     ("Chỉnh…", "đổi thứ tự clip riêng cho video đó (dòng hiện <i>Đã chỉnh tay</i>)."),
     ("Xem", "phát video đó trong trình phát bên phải (bấm vào dòng cũng được)."),
     ("Trình phát", "giống trình phát ở màn hình chính: hình + tiếng đúng như bản xuất, Space = Phát / Dừng, kéo thanh "
                    "Âm lượng là nghe đổi ngay."),
     ("Thêm vào hàng đợi", "đưa cả loạt vào hàng đợi (tick <i>Chạy hàng đợi ngay</i> để chạy luôn).")]) + box(
-    "warn", "Chọn <b>thư mục lưu</b> ở trang Xuất trước khi mở Xuất hàng loạt — cả loạt xuất vào đó.") + """
+    "warn", "Chọn <b>thư mục lưu</b> ở trang Xuất trước khi mở Xuất hàng loạt — cả loạt xuất vào đó.") + box(
+    "tip", "Dòng <b>Khung xuất:</b> trong hộp ghi khung cả loạt sẽ dùng, ví dụ <i>1080×1080 (1:1) · Nền mờ · Cao — theo dự án đang "
+           "mở</i>. Muốn đổi: đóng hộp, chỉnh ở trang Video › thẻ Khung hình rồi mở lại.") + """
 <ul>
 <li><b>Cách xếp clip</b> có thêm lựa chọn <i>Không xếp — phát theo thứ tự tên file</i>. <b>Không hoà hình</b> đặt cả hai ô nối về Cắt.</li>
 <li><b>Nhạc</b>: nhạc trong từng thư mục (thiếu thì dùng playlist dự án) · luôn dùng playlist dự án · chỉ nhạc trong thư mục.</li>
@@ -705,13 +767,13 @@ topic("taivideo", "Công cụ", "download", "Tải video", hero(
     ("Lưu kèm", "ảnh bìa (.jpg), tiêu đề + mô tả (.txt) cạnh video; tự mở thư mục khi xong."),
     ("Danh sách", "ô <b>Lọc</b> theo tên / kênh, lọc theo nền tảng, trạng thái (Chờ · Đang tải · Đã tải · Lỗi); "
                   "<b>Chọn tất cả</b> và <b>Chọn nhanh ▾</b> (chưa tải, lỗi, đã tải, đảo lựa chọn) áp cho các video "
-                  "đang hiện; <b>Xoá đã chọn</b> bỏ khỏi danh sách (file đã tải vẫn giữ)."),
+                  "đang hiện; <b>Xoá đã chọn</b> bỏ khỏi danh sách (file đã tải vẫn giữ). <b>Chỉ tải đoạn…</b>: bôi đen "
+                  "một video rồi bấm, gõ từ phút nào tới phút nào (chưa bôi đen thì nút mờ)."),
     ("Douyin", "app tự mở trang bằng <b>trình duyệt riêng trong app</b> (chạy ngầm, không cần đăng nhập) để lấy video. "
                "Nếu Douyin hỏi xác minh, một cửa sổ hiện ra: kéo thanh theo hướng dẫn, xong app tải tiếp. "
                "Link trang cá nhân (/user/…) chưa hỗ trợ — dán link từng video."),
     ("Nâng cao", "phụ đề, mẫu tên file (có <b>Số thứ tự – Tiêu đề</b> cho danh sách phát), thư mục con theo kênh, "
-                 "tải cùng lúc 2–3 video, giới hạn tốc độ, số video mỗi lần đọc kênh, bỏ tick video quá dài. "
-                 "Chuột phải một video → <b>Chỉ tải đoạn…</b>."),
+                 "tải cùng lúc 2–3 video, giới hạn tốc độ, số video mỗi lần đọc kênh, bỏ tick video quá dài."),
     ("Đăng nhập", "Facebook, Instagram (đôi khi X) bắt đăng nhập; <b>Bilibili</b> chưa đăng nhập chỉ cho tới 720p "
                   "(đăng nhập: 1080p; 1080p+ / 4K cần hội viên 大会员). Bấm <b>Đăng nhập…</b> ở cột Cài đặt tải → "
                   "đăng nhập tài khoản của bạn trong trình duyệt của app → <b>Xong</b>; app tự dùng đăng nhập đó "
@@ -722,21 +784,62 @@ topic("taivideo", "Công cụ", "download", "Tải video", hero(
     "warn", "Chỉ tải nội dung công ty có quyền dùng — tải video người khác để đăng lại có thể vi phạm điều khoản "
             "nền tảng và bị gậy bản quyền."))
 
-topic("catvideo", "Công cụ", "scissors", "Cắt video & xuất ảnh", hero(
-    "Cắt video & xuất ảnh", "Chia video dài thành nhiều đoạn ngắn để up hàng loạt (TikTok, Shorts, Reels…), hoặc lấy "
-                            "ảnh từ video.",
-    (("Mở trang Cắt video", "app:cut"),)) + steps([
-    ("Thêm video", "kéo thả file hoặc cả thư mục vào danh sách (hoặc bấm <b>Thêm video</b>). Một hay nhiều video đều "
-                   "được — app chạy lần lượt."),
-    ("Chọn cách cắt", "thẻ <b>Chia đoạn</b>: chia N phần · mỗi đoạn dài cố định · dài ngẫu nhiên A–B · theo mốc · "
+topic("doitile", "Công cụ", "crop", "Đổi tỉ lệ hàng loạt (500 video)", hero(
+    "Đổi tỉ lệ hàng loạt", "Kéo 500 video (hay cả thư mục) vào là ra 500 bản ở tỉ lệ mới: 1:1, 9:16, 4:5 hoặc 16:9. "
+                           "Thanh bên → Cắt & đổi tỉ lệ → thẻ Đổi tỉ lệ.",
+    (("Mở thẻ Đổi tỉ lệ", "app:reframe"),)) + steps([
+    ("Kéo video vào", "kéo cả thư mục 500 video vào danh sách (hoặc bấm <b>Thêm thư mục</b>). Tick <b>Cả thư mục con</b> "
+                      "nếu video nằm trong các thư mục bên trong."),
+    ("Chọn tỉ lệ", "<b>Tỉ lệ</b>: 9:16 · 1:1 · 4:5 · 16:9 (mặc định 1:1). <b>Cỡ khung</b>: 1080 (mặc định) · 720 · "
+                   "Theo video gốc. <b>Lấp khung</b>: bấm một ô ảnh xem trước."),
+    ("Bấm Đổi tỉ lệ", "nút ghi số video, ví dụ <b>Đổi tỉ lệ 500 video</b>. Tiến độ ở từng dòng; <b>Dừng</b> giữ các file "
+                      "đã xong, bấm <b>Chạy lại</b> để làm tiếp.")]) + img("reframe", "Thẻ Đổi tỉ lệ với vài video ngang, "
+                                                                           "khung ra 1:1 · 1080.") + legend([
+    ("Thẻ trên cùng", "<b>Chia đoạn</b> · <b>Đổi tỉ lệ</b> · <b>Xuất ảnh</b> — ba thẻ dùng chung một danh sách video."),
+    ("Danh sách video", "<b>Thêm video</b> / <b>Thêm thư mục</b> / kéo thả; ô <b>Cả thư mục con</b> lấy cả video trong thư "
+                        "mục bên trong. Bôi đen một dòng là ảnh xem trước đổi theo video đó. Xong thì dòng ghi "
+                        "<i>✓ 1080×1080</i>, hoặc <i>✓ Chép nguyên (đã đúng 1:1)</i>."),
+    ("Tỉ lệ", "<b>9:16</b> (TikTok, Shorts, Reels) · <b>1:1</b> (vuông) · <b>4:5</b> (Facebook, Instagram) · <b>16:9</b> (YouTube)."),
+    ("Cỡ khung", "<b>1080</b>: cạnh ngắn 1080 — 1080×1080, 1080×1920, 1080×1350, 1920×1080, 500 file ra đều cỡ. "
+                 "<b>720</b>: file nhẹ hơn (720×720, 720×1280…). <b>Theo video gốc</b>: theo cạnh video gốc, không phóng to. "
+                 "Dòng nhỏ bên dưới ghi cỡ ra của video đang chọn, ví dụ <i>a.mp4 1920×1080 → 1080×1080</i>."),
+    ("Lấp khung", "5 ô ảnh xem trước làm từ video đang chọn: <b>Viền đen</b> · <b>Nền mờ</b> (mặc định, hợp TikTok / Shorts) · "
+                  "<b>Cắt · giữa</b> · <b>Cắt · giữ trái</b> · <b>Cắt · giữ phải</b> (video dọc: giữ trên / giữ dưới). Bấm ô để chọn. "
+                  "Video ngang và dọc lẫn nhau: <i>giữ trái/trên</i> là giữ bên trái với video ngang, giữ phía trên với video dọc."),
+    ("Lưu vào", "mặc định <code>Videos\\KT Loop Station\\Đổi tỉ lệ</code>, bấm <b>Đổi</b> để chọn chỗ khác. Tất cả file ra "
+                "chung một thư mục; tick <b>Mở thư mục khi xong</b> nếu muốn."),
+    ("Nút chạy", "<b>Đổi tỉ lệ</b> / <b>Đổi tỉ lệ 500 video</b>; đang chạy thành <b>Dừng</b>.")]) + """
+<h2>File ra tên gì, nằm đâu?</h2>""" + examples([
+    ("a.mp4 → a 1x1.mp4", "tên gốc + tỉ lệ: <code>1x1</code>, <code>9x16</code>, <code>4x5</code>, <code>16x9</code>"),
+    ("a 1x1 (2).mp4", "đã có file cùng tên thì thêm (2), (3)… — <b>không bao giờ ghi đè</b>"),
+    ("D:\\Clip\\con\\a.mp4", "thêm thư mục <b>D:\\Clip</b> có tick Cả thư mục con → ra <code>Lưu vào\\Clip\\con\\a 1x1.mp4</code> "
+                         "(giữ cây thư mục, không lẫn hai file trùng tên)"),
+    ("Thêm file lẻ", "ra thẳng thư mục Lưu vào")], ("Ví dụ", "Ra thế nào")) + box(
+    "tip", "Video <b>đã đúng</b> tỉ lệ và cỡ khung (ví dụ đã là 1080×1080 khi chọn 1:1 · 1080) thì app <b>chép nguyên</b>: "
+           "tức thì, giữ nguyên chất lượng. Đúng tỉ lệ mà khác cỡ thì thu / phóng về cỡ đã chọn. Vào 500 video là ra đủ "
+           "500 file.") + box(
+    "ex", "<b>500 video ngang → 500 bản vuông cho Facebook</b>: kéo cả thư mục 500 video vào thẻ <b>Đổi tỉ lệ</b> → chọn "
+          "<b>1:1</b> → cỡ <b>1080</b> → bấm ô <b>Nền mờ</b> → bấm <b>Đổi tỉ lệ 500 video</b>. Để máy chạy, xong mở thư mục "
+          "Lưu vào là có 500 file <i>… 1x1.mp4</i>."))
+
+topic("catvideo", "Công cụ", "scissors", "Cắt & đổi tỉ lệ: chia đoạn, xuất ảnh", hero(
+    "Cắt & đổi tỉ lệ", "Chia video dài thành nhiều đoạn ngắn để up hàng loạt (TikTok, Shorts, Reels…), đổi tỉ lệ cả loạt "
+                       "video, hoặc lấy ảnh từ video. Thanh bên → Cắt & đổi tỉ lệ.",
+    (("Mở trang Cắt & đổi tỉ lệ", "app:cut"),)) + """
+<p>Trang có ba thẻ trên cùng, dùng chung một danh sách video: <b>Chia đoạn</b> · <b>Đổi tỉ lệ</b> (xem chủ đề
+<a href='topic:doitile'>Đổi tỉ lệ hàng loạt</a>) · <b>Xuất ảnh</b>.</p>""" + steps([
+    ("Thêm video", "kéo thả file hoặc cả thư mục vào danh sách (hoặc bấm <b>Thêm video</b> / <b>Thêm thư mục</b>, tick "
+                   "<b>Cả thư mục con</b> để lấy cả thư mục bên trong). Một hay nhiều video đều được — app chạy lần lượt."),
+    ("Chọn cách làm", "thẻ <b>Chia đoạn</b>: chia N phần · mỗi đoạn dài cố định · dài ngẫu nhiên A–B · theo mốc · "
                       "theo khoảng A-B. Thẻ <b>Xuất ảnh</b>: tổng số ảnh · mỗi N giây · mỗi N khung · theo chuyển "
                       "động. Dòng <b>Dự kiến</b> báo trước số đoạn / số ảnh; gõ sai mốc thì báo đỏ."),
     ("Bấm Bắt đầu", "tiến độ ở từng video và thanh tổng; <b>Dừng</b> giữ các đoạn đã xong, chạy lại thì làm lại "
                     "đúng chỗ cũ. File ra: <code>Tên_01.mp4</code>, <code>Tên_0001.jpg</code>, không ghi đè file có "
                     "sẵn.")]) + legend([
     ("Chế độ xuất", "<b>Chính xác</b>: cắt đúng từng giây, đổi được tỉ lệ khung. <b>Nhanh</b>: chép nguyên, gần như "
-                    "tức thì, có thể lệch 1–2 giây."),
-    ("Tỉ lệ khung", "Giữ nguyên · 9:16 · 16:9 · 1:1 · 4:5 — khi đổi: <b>Nền mờ</b> / <b>Viền đen</b> / <b>Cắt</b>."),
+                    "tức thì, có thể lệch 1–2 giây, không đổi được tỉ lệ."),
+    ("Tỉ lệ khung hình", "Giữ nguyên · 9:16 · 16:9 · 1:1 · 4:5. Chọn tỉ lệ khác thì ô <b>Khi đổi tỉ lệ</b> có 5 ô ảnh "
+                         "xem trước giống thẻ Đổi tỉ lệ: Viền đen · Nền mờ · Cắt · giữa · Cắt · giữ trái/trên · Cắt · giữ phải/dưới."),
     ("Card đồ hoạ", "chế độ Chính xác mã hoá bằng card (NVIDIA / AMD / Intel), cắt 2–3 đoạn cùng lúc và "
                     "<b>giải mã bằng card</b>: NVIDIA dùng CUDA (nhanh gấp khoảng 2 lần), AMD / Intel dùng D3D11 (đỡ "
                     "việc cho CPU — lợi nhất ở máy CPU yếu, máy CPU mạnh thì gần như ngang). App "
@@ -780,7 +883,7 @@ lưu nằm trên Drive. Tắt thì ghi thẳng lên Drive như thư mục thư�
 </ul>""" + box("tip", "Tốc độ xuất chủ yếu đến từ bộ mã hoá trên card (NVENC / Quick Sync / AMF) — app luôn tự dùng. "
                      "“Giải mã video nguồn bằng GPU (CUDA / D3D11)” thường <b>không</b> nhanh hơn với clip ngắn, chỉ "
                      "nên bật khi CPU yếu hoặc clip 4K dài. “Dùng card đồ hoạ giải mã khi cắt video” (mặc định bật) "
-                     "làm trang Cắt video nhanh hơn (card NVIDIA: gấp khoảng 2 lần).") + box(
+                     "làm trang Cắt & đổi tỉ lệ nhanh hơn (card NVIDIA: gấp khoảng 2 lần).") + box(
     "tip", "Bộ nhớ đệm giúp lần xuất sau nhanh hơn; app tự dọn khi quá 30 GB. Xoá tay ở đây nếu ổ C sắp đầy."))
 
 topic("dulieu", "Khác", "folder", "Cài app, cập nhật & dữ liệu", hero(
@@ -830,11 +933,11 @@ topic("hoi", "Khác", "help", "Câu hỏi thường gặp", hero(
          "Một file nhạc / tiếng nền / tiếng gốc của clip (thường .m4a tải về, hoặc file trên Google Drive chưa tải hết "
          "về máy) có <b>đoạn dữ liệu bị hỏng</b>. App tự kiểm tra từng file, file hỏng thì tự tạo bản sạch: chỗ hỏng "
          "thành vài giây im lặng, bài giữ đúng độ dài. Từ bản 1.8.10 cả file hỏng nặng (cả một vùng dữ liệu rác) cũng "
-         "xuất được — nhật ký ghi rõ file nào. Mục đã lỗi: chuột phải → <b>Chạy lại</b>. Muốn có bản đẹp nhất: tải lại "
+         "xuất được — nhật ký ghi rõ file nào. Mục đã lỗi: trang Hàng đợi → chọn mục → <b>Chạy lại</b>. Muốn có bản đẹp nhất: tải lại "
          "file gốc; file trên Google Drive thì chuột phải → <i>Có sẵn khi không có mạng</i> (Available offline) rồi "
          "xuất."),
         ("Lọc tạp âm (gió, ù nền) như Premiere?",
-         "Lọc bỏ <b>gió, ù nền, tiếng xì</b> trong tiếng gốc clip, giữ tiếng bước chân, nước, lửa… — giống Premiere (<i>Essential Sound → Repair → Reduce Noise</i>). Hai cách: <b>(1)</b> trong dự án — trang Video → <b>Lọc tạp âm</b>: Nhẹ · <b>Vừa — giống mẫu Premiere</b> · Mạnh; áp khi xuất, nghe thử ở Bảng trộn âm, lưu được vào hồ sơ kênh. <b>(2)</b> lọc riêng file — thanh bên → <b>Lọc tạp âm…</b>: chọn nhiều video, mỗi file ra bản <i>tên_DeNoise</i> cạnh file gốc (hình giữ nguyên). Lần đầu mỗi clip mất vài giây (≈ 3 giây cho 1 phút tiếng), lần sau dùng lại."),
+         "Lọc bỏ <b>gió, ù nền, tiếng xì</b> trong tiếng gốc clip, giữ tiếng bước chân, nước, lửa… — giống Premiere (<i>Essential Sound → Repair → Reduce Noise</i>). Hai cách: <b>(1)</b> trong dự án — trang Video → thẻ <b>Tiếng</b> → <b>Lọc tiếng gốc clip</b>: Nhẹ · <b>Vừa — giống mẫu Premiere</b> · Mạnh (Bảng trộn âm cũng có ô này); áp khi xuất, nghe thử ở Bảng trộn âm, lưu được vào hồ sơ kênh. <b>(2)</b> lọc riêng file — thanh bên → <b>Lọc tạp âm file…</b>: chọn nhiều video, mỗi file ra một bản đã lọc <i>tên_DeNoise</i> cạnh file gốc (hình giữ nguyên, file gốc không đổi). Lần đầu mỗi clip mất vài giây (≈ 3 giây cho 1 phút tiếng), lần sau dùng lại."),
         ("Lưu thẳng vào Google Drive / OneDrive được không?",
          "Được. Thư mục lưu nằm trên Drive (ổ G:, <i>My Drive</i>, <i>Shared drives</i>…) hoặc OneDrive thì trang Xuất "
          "hiện dòng nhắc, và app <b>xuất ra máy trước rồi tự chép lên</b> khi xong — Drive chỉ tải lên file đã hoàn "
@@ -856,7 +959,7 @@ topic("phim", "Khác", "zap", "Phím tắt", hero("Phím tắt", "Thao tác nhan
     ("Ctrl+C / Ctrl+V", "Chép các dòng đang chọn / dán ngay bên dưới dòng đang chọn (bảng clip và playlist nhạc)"),
     ("Space", "Phát / dừng trình phát (mọi chỗ, trừ khi đang gõ chữ) · trong hộp thoại Đoạn lấy: phát / dừng đoạn cắt"),
     ("Ctrl+Space", "Bật / tắt các dòng đang chọn (bảng clip, playlist)"), ("Delete", "Xoá các dòng đang chọn"),
-    ("Ctrl+A", "Chọn tất cả dòng"), ("I / O", "Đặt điểm đầu / cuối (hộp thoại Đoạn lấy)"), ("Bấm đúp", "Tên file: xem / nghe · Ô số: sửa"),
+    ("F2", "Đổi tên mục đang chọn (trang Hàng đợi)"), ("Ctrl+A", "Chọn tất cả dòng"), ("I / O", "Đặt điểm đầu / cuối (hộp thoại Đoạn lấy)"), ("Bấm đúp", "Tên file: xem / nghe · Ô số: sửa"),
     ("← → · Home", "Tua 5 giây · về đầu — khi trình phát đang được chọn: bấm vào khung hình (bấm một lần cũng là phát / dừng). Toàn màn hình: ← → luôn dùng được"),
     ("Tab · ↑ ↓", "Sang ô giờ / phút / giây kế tiếp · tăng / giảm 1"),
     ("Lăn chuột", "Chỉ cuộn trang, không bao giờ đổi số trong ô (tránh lỡ tay). Đổi số: gõ số, hoặc bấm mũi tên ▲▼ bên ô / phím ↑ ↓")], ("Phím", "Tác dụng")))

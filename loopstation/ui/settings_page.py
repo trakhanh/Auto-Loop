@@ -168,7 +168,7 @@ class SettingsPage(QWidget):
                               "ngắn (CPU giải mã rất nhanh, card tốn thời gian khởi động). Chỉ nên bật trên máy CPU "
                               "yếu hoặc clip nguồn 4K dài. Card không đọc được clip nào thì app tự chuyển về CPU.")
         self.cut_hwdec = QCheckBox("Dùng card đồ hoạ giải mã khi cắt video")
-        self.cut_hwdec.setToolTip("Trang Cắt video (chia đoạn, xuất ảnh) và chuyển H.264 ở trang Tải video: card "
+        self.cut_hwdec.setToolTip("Trang Cắt & đổi tỉ lệ (chia đoạn, đổi tỉ lệ, xuất ảnh) và chuyển H.264 ở trang Tải video: card "
                                   "NVIDIA dùng CUDA (nhanh gấp khoảng 2 lần), card AMD / Intel dùng D3D11 (đỡ việc cho CPU; máy "
                                   "CPU mạnh thì gần như ngang — tắt nếu thấy chậm hơn). App thử "
                                   "trước vài khung của từng video, card không đọc được thì tự dùng CPU.")

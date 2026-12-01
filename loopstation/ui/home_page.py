@@ -75,6 +75,7 @@ class HomeCard(QPushButton):
         icons.bind(badge, ic, 20, {"accent": "accent_text", "neutral": "text_2"}.get(tone, tone + "_text"))
         t = QLabel(title)
         t.setObjectName("homeTitle")
+        t.setWordWrap(True)  # thẻ hẹp + nhãn MỚI: tiêu đề dài ("Chia video thành đoạn") xuống dòng, không bị cắt
         top.addWidget(badge)
         top.addWidget(t, 1)
         self.new_tag = QLabel("MỚI")  # tính năng mới: cửa sổ chính ẩn đi sau lần dùng đầu

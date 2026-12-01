@@ -1,4 +1,4 @@
-r"""Capture UI screenshots of every main page (offscreen, isolated data + settings).
+r"""Capture UI screenshots of every main page incl. Hàng đợi and Cắt & đổi tỉ lệ › Đổi tỉ lệ (offscreen, isolated data + settings).
 
 Run:  .venv\Scripts\python.exe tools\shots.py [--out docs\ui\before] [--palette neon] [--mode dark|light] [--font 10]
 Writes 1440x900 PNGs. Nothing touches the user's real settings or data.
@@ -103,6 +103,13 @@ shot(win, "09-help")
 win.go_to(mw.DOWNLOAD_PAGE)
 shot(win, "10-download")
 win.go_to(mw.CUT_PAGE)
+win.cut_page.set_tab("split")
 shot(win, "11-cut")
+win.cut_page.set_tab("reframe")  # thẻ Đổi tỉ lệ hàng loạt
+win.cut_page.add_files([os.path.join(ROOT, "Mau-Test", "Video")])
+pump(3.0)  # đọc thông tin video + ảnh xem trước Lấp khung
+shot(win, "12-cut-reframe")
+win.go_to(mw.QUEUE_PAGE)  # trang Hàng đợi (QUEUE_PAGE = 8)
+shot(win, "13-queue")
 sys.stdout.flush()
 os._exit(0)

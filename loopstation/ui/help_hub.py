@@ -21,6 +21,7 @@ GROUP_STYLE = {
     "Làm video": ("film", "info"),
     "Âm thanh": ("music", "success"),
     "Xuất file": ("export", "warn"),
+    "Công cụ": ("scissors", "neutral"),
     "Khác": ("settings", "neutral"),
 }
 # 3 bước làm video đầu tiên: (chủ đề, tiêu đề, mô tả, ảnh minh hoạ)
@@ -34,26 +35,24 @@ FIRST_STEPS = (
 )
 # "Có gì mới" của bản đang chạy — hiện ở đầu trang Tổng quan (sửa cùng lúc với APP_VERSION khi ra bản mới)
 WHATS_NEW = (
-    ("music", "Nhạc chạy từ clip nào: một dòng",
-     "Ngay trên dòng thời gian: ♪ Nhạc chạy từ clip … tới … · bài đầu …. Hoặc chuột phải khối clip → Nhạc bắt đầu / "
-     "dừng ở clip này, hay kéo mép dải nhạc."),
-    ("film", "Dòng thời gian kiểu Premiere",
-     "Ctrl + lăn chuột để zoom, lăn / kéo để trượt, nút − / + / Vừa khung; vạch phát tự cuộn theo, kéo rê mượt."),
-    ("chip", "Card NVIDIA + AMD giải mã video",
-     "Cắt video, xuất ảnh, tải video giải mã bằng card (NVIDIA CUDA, AMD / Intel D3D11); card không đọc được thì tự "
-     "dùng CPU. Tắt / bật ở Cài đặt."),
-    ("sun", "Giao diện Sáng / Tối, đổi màu hoà dần",
-     "Cài đặt → Giao diện hiển thị → Giao diện: Tối, Sáng hoặc Theo Windows (Windows đổi là app đổi theo). Đổi bộ màu "
-     "hay Sáng / Tối, màu cũ hoà dần sang màu mới, không nháy, không khựng. Mỗi người dùng máy nhớ lựa chọn riêng."),
-    ("waves", "Lọc tạp âm như Premiere",
-     "Bỏ gió, ù nền trong tiếng gốc clip, giữ tiếng bước chân, nước, lửa. Trang Video → Lọc tạp âm (hoặc Bảng trộn âm); "
-     "lọc riêng file: thanh bên → Lọc tạp âm…"),
-    ("upload", "Lưu thẳng vào Google Drive an toàn",
-     "Thư mục lưu trên Drive / OneDrive: app xuất ra máy trước rồi tự chép lên khi xong — Drive chỉ nhận file đã hoàn "
-     "chỉnh. Tắt / bật ở Cài đặt → Tuỳ chọn xuất video."),
-    ("save", "Mất điện cũng không mất việc",
-     "Tự lưu sau ~3 giây; bản lưu cũ giữ mỗi giờ một bản (24 giờ), mỗi ngày một bản (7 ngày). Dự án luôn gắn đúng file — "
-     "Ctrl+S không ghi đè nhầm dự án khác."),
+    ("crop", "Đổi tỉ lệ hàng loạt",
+     "Kéo cả thư mục 500 video vào thẻ Đổi tỉ lệ → chọn 1:1 → bấm Đổi tỉ lệ: ra 500 bản 1:1 / 9:16 / 4:5 / 16:9, có "
+     "ảnh xem trước Nền mờ / Cắt. Thanh bên → Cắt & đổi tỉ lệ."),
+    ("queue", "Hàng đợi thành trang riêng",
+     "Thanh bên → Hàng đợi: nút Sửa mục · Đổi tên · Chạy lại · Mở thư mục hiện sẵn; đang chạy thì thấy tiến trình "
+     "và nút Dừng ngay ở chính trang này."),
+    ("film", "Trang Video gọn hơn",
+     "Cài đặt nằm dưới trình phát (Độ dài · Khung hình · Tiếng · Màu & Logo). Bấm 📌 / ★ trên dòng để ghim / chọn clip "
+     "mở đầu; thanh Dòng đã chọn luôn hiện dưới bảng."),
+    ("sliders", "Khung xuất ở một chỗ",
+     "Trang Video → thẻ Khung hình: tỉ lệ 16:9 · 9:16 · 1:1 · 4:5, cỡ 720 · 1080 · 2K · 4K và cách lấp khung có ảnh "
+     "xem trước. Trang Xuất chỉ còn dòng Khung … — Đổi."),
+    ("music", "Nhạc chạy từ clip nào: đầu trang Nhạc",
+     "Dòng ♪ Nhạc chạy từ clip … tới … · bài đầu … nằm ở đầu trang Nhạc. Trên dòng thời gian vẫn chuột phải khối clip "
+     "hoặc kéo mép dải nhạc được."),
+    ("waves", "Tên nút rõ việc hơn",
+     "Lọc tạp âm file… (thanh bên) lọc riêng từng file; Lọc tiếng gốc clip (Video → Tiếng) lọc khi xuất dự án. Tải video "
+     "có nút Chỉ tải đoạn…, Xuất hàng loạt có nút Âm lượng riêng…"),
 )
 SHORTCUTS = (("Space", "Phát / dừng"), ("F1", "Hướng dẫn"), ("Ctrl+S", "Lưu dự án"), ("Ctrl+Z", "Hoàn tác"),
              ("Ctrl+D", "Nhân bản dòng"), ("Ctrl+F", "Tìm"))
