@@ -62,7 +62,7 @@ def scan(folder: Path, recursive: bool = False) -> list[Path]:
         for p in entries:
             if not p.name.startswith(".") and is_media(p) and p.is_file():
                 found.append(p)
-    found.sort(key=lambda p: natural_key(p.name))
+    found.sort(key=lambda p: (natural_key(p.name), str(p.parent).lower()))
     return found
 
 

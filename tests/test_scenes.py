@@ -57,3 +57,12 @@ def test_script_and_missing():
     assert sc.expected_scenes(2, 5, 8) == 8
     assert sc.expected_scenes(7, 5, None) == 7
     assert sc.missing_scenes({1, 3}, 4) == [2, 4]
+
+
+def test_scan_recursive_deterministic_same_name(tmp_path):
+    # cùng tên ở hai thư mục con: thứ tự theo tên thư mục cha, không phụ thuộc os.walk
+    for d in ("B", "a"):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "1_x.mp4").write_bytes(b"x")
+    got = sc.scan(tmp_path, recursive=True)
+    assert [p.parent.name for p in got] == ["a", "B"]
