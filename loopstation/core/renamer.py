@@ -134,6 +134,16 @@ def _existing_names(folder: Path) -> set[str]:
         return set()
 
 
+def _length_error(p: Path, new: str) -> str:
+    """Giới hạn độ dài khi đổi tên. Tên tạm bước 1 dựng từ tên CŨ ("<cũ>.ktls_tmp[.N]"), bước 2 là tên mới
+    (có thể thêm " (2)"), nên tính đường dẫn dài hơn trong hai đường dẫn, cộng phần tạm và phần " (2)"."""
+    if len(new) > 240:  # chừa chỗ cho ".ktls_tmp" và " (2)" dưới giới hạn 255 của một tên
+        return "tên quá dài"
+    if max(len(str(p.parent / new)), len(str(p))) + len(TMP_SUFFIX) + 4 >= 260:
+        return "đường dẫn quá dài"  # MAX_PATH của Windows
+    return ""
+
+
 def plan(files: list[Path], rule: RenameRule, enabled: set[Path],
          overrides: dict[Path, str] | None = None) -> list[Row]:
     """Tên mới cho từng file, theo thứ tự `files`. Đánh số và kiểm trùng theo từng thư mục."""
@@ -166,10 +176,8 @@ def plan(files: list[Path], rule: RenameRule, enabled: set[Path],
                 stem, err = _fill(rule.template, nums[k], rule.digits, p.stem), ""
             err = err or name_error(stem)
             new = stem + p.suffix
-            if not err and len(new) > 240:  # chừa chỗ cho ".ktls_tmp" và " (2)" dưới giới hạn 255
-                err = "tên quá dài"
-            if not err and len(str(p.parent / new)) + len(TMP_SUFFIX) + 4 >= 260:
-                err = "đường dẫn quá dài"  # MAX_PATH của Windows, tính cả tên tạm và " (2)"
+            if not err and new != p.name:
+                err = _length_error(p, new)
             if err:
                 rows[gi] = Row(p, new, "invalid", err)
             elif new == p.name:
@@ -265,6 +273,13 @@ def _put_back(tmp: Path, orig: Path) -> Path:
         return tmp
 
 
+def _where(cur: Path, tmp: Path) -> str:
+    """Nói đúng file đang nằm ở đâu sau khi không về được tên cũ."""
+    if cur == tmp:
+        return f"Không trả lại được, file đang tên {cur.name} — mở lại thư mục để app tự khôi phục"
+    return f"tên cũ đã có file khác nên file đang tên {cur.name}"
+
+
 def _two_phase(moves: list[tuple[Path, str]]) -> tuple[list[tuple[Path, Path]], list[str],
                                                         list[tuple[Path, Path, str]], bool]:
     """Đổi (file, tên mới) theo hai bước.
@@ -290,7 +305,7 @@ def _two_phase(moves: list[tuple[Path, str]]) -> tuple[list[tuple[Path, Path]], 
             for orig, tmp, nn in reversed(staged):
                 cur = _put_back(tmp, orig)
                 if cur != orig:
-                    errors.append(f"{orig.name} không về được tên cũ, đang tên {cur.name}")
+                    errors.append(f"{orig.name}: " + _where(cur, tmp))
                 failed.append((orig, cur, nn))
             failed.reverse()
             failed.extend((s, s, nn) for s, nn in moves[k:])
@@ -307,7 +322,7 @@ def _two_phase(moves: list[tuple[Path, str]]) -> tuple[list[tuple[Path, Path]], 
             msg = f"Không đổi được {_why(orig.name, e)} (định đặt {new_name})"
             cur = _put_back(tmp, orig)
             if cur != orig:
-                msg += f"; tên cũ đã có file khác nên file đang tên {cur.name}"
+                msg += "; " + _where(cur, tmp)
             errors.append(msg)
             failed.append((orig, cur, new_name))
     return done, errors, failed, False

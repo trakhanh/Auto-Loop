@@ -383,3 +383,53 @@ def test_path_too_long(tmp_path):
     assert rows[0].status == "invalid" and rows[0].reason == "đường dẫn quá dài"
     rows = rn.plan([a], rn.RenameRule(), {a}, {a: "y" * (n - 1)})
     assert rows[0].status == "rename"
+
+
+def _long_file(folder: Path, total: int) -> Path:
+    """File "aaa….mp4" trong folder, đường dẫn dài đúng `total` ký tự."""
+    n = total - len(str(folder)) - 1 - len(".mp4")
+    assert 0 < n <= 250
+    return _mk(folder, "a" * n + ".mp4")
+
+
+def test_long_old_path_short_new_invalid(tmp_path):
+    a = _long_file(tmp_path, 248)             # tên tạm: 248 + 9 (+4) >= 260
+    rows = rn.plan([a], rn.RenameRule(mode="each", template="{số}"), {a})
+    assert rows[0].new_name == "01.mp4" and len(str(tmp_path / "01.mp4")) < 100
+    assert rows[0].status == "invalid" and rows[0].reason == "đường dẫn quá dài"
+
+
+def test_short_old_path_long_new_invalid(tmp_path):
+    a = _mk(tmp_path, "a.mp4")
+    n = 250 - len(str(tmp_path)) - 1 - len(".mp4")
+    rows = rn.plan([a], rn.RenameRule(), {a}, {a: "y" * n})
+    assert rows[0].status == "invalid" and rows[0].reason == "đường dẫn quá dài"
+
+
+def test_long_path_keeping_name_is_same(tmp_path):
+    a = _long_file(tmp_path, 255)
+    rows = rn.plan([a], rn.RenameRule(no_scene="keep"), {a})
+    assert rows[0].status == "same"
+    assert rn.summary(rows) == (0, 0, 0)
+
+
+def test_locked_tmp_message_phase2(tmp_path, monkeypatch):
+    a = _mk(tmp_path, "a.mp4", b"A")
+    rows = rn.plan([a], rn.RenameRule(), {a}, {a: "z"})
+    real = os.rename
+
+    def fake(src, dst):
+        if Path(src).name.endswith(rn.TMP_SUFFIX):   # bước 2 và cả lúc trả lại đều bị khoá
+            raise PermissionError(13, "[WinError 32] locked")
+        return real(src, dst)
+
+    monkeypatch.setattr(rn.os, "rename", fake)
+    monkeypatch.setattr(rn.time, "sleep", lambda s: None)
+    res = rn.apply(rows, tmp_path / "j.json")
+    assert len(res.errors) == 1
+    msg = res.errors[0]
+    assert "a.mp4.ktls_tmp" in msg and "mở lại thư mục để app tự khôi phục" in msg
+    assert "tên cũ đã có file khác" not in msg
+    monkeypatch.undo()
+    assert rn.recover_leftovers(tmp_path)[0][1].name == "a.mp4"
+    assert (tmp_path / "a.mp4").read_bytes() == b"A"
