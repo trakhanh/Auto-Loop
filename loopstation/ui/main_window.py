@@ -836,6 +836,9 @@ class MainWindow(QMainWindow):
         self._vsplit_user = vstate is not None and self.right_split.restoreState(vstate)
         self._vsplit_state = vstate if self._vsplit_user else None
         self.right_split.splitterMoved.connect(self._viewer_split_moved)
+        vhandle = self._vsplit_handle = self.right_split.handle(1)
+        vhandle.setToolTip("Kéo để đổi chiều cao trình phát / khung cài đặt · nhấp đúp để về cách chia tự động")
+        vhandle.installEventFilter(self)
         self.work = QSplitter(Qt.Orientation.Horizontal)
         self.work.setObjectName("workSplit")
         self.work.setHandleWidth(3)
@@ -1014,30 +1017,36 @@ class MainWindow(QMainWindow):
             page.adapt(avail, height)
         self._fit_viewer_split()
 
-    def _viewer_default_height(self) -> int:
-        """Trình phát cao ~40 % cột, nhưng không thấp hơn khung 16:9 vừa bề rộng cột + phần nút (hình không bị ép dẹt)."""
+    def _auto_viewer_sizes(self) -> list[int]:
+        """Chia cột phải khi chưa tự kéo: khung cài đặt được max(320 px × cỡ chữ, thanh thẻ + 300 px, 50 % cột) để dùng
+        được mà không phải cuộn cả trang; trình phát lấy phần còn lại (hình thu nhỏ có viền, không đòi đủ 16:9 theo bề
+        rộng cột) nhưng không thấp hơn mức tối thiểu của nó (hàng nút + khung hình nhỏ nhất)."""
         rs = self.right_split
-        lay = self.viewer.layout()
-        view_w, controls = rs.width(), 0
-        for i in range(lay.count()):
-            it = lay.itemAt(i)
-            sub = it.layout()
-            if sub is not None and sub.indexOf(self.viewer.view) >= 0:  # hàng chứa khung hình: tính theo 16:9
-                m = sub.contentsMargins()
-                view_w = max(1, rs.width() - m.left() - m.right())
-            else:  # hàng trên (tiêu đề), thanh tua, nút điều khiển
-                controls += it.sizeHint().height()
-        return max(int(rs.height() * 0.4), int(view_w * 9 / 16) + controls)
+        total = sum(rs.sizes())
+        rt = self.video_tab.right_tabs
+        page = rt.currentWidget()
+        # phần trên nội dung thẻ (thanh thẻ + lề): đo thật khi đã xếp, chưa xếp thì ước theo thanh thẻ
+        over = rt.height() - page.height() if page is not None and page.height() > 0 else rt.tabBar().sizeHint().height() + 8
+        want = max(round(320 * theme.scale()), over + 300, total // 2)
+        player_min = self.viewer.minimumSizeHint().height()
+        insp = max(self.inspector_stack.minimumSizeHint().height(), min(want, total - player_min))
+        return [total - insp, insp]
 
     def _fit_viewer_split(self) -> None:
         """Chưa tự kéo vạch chia trình phát / cài đặt: đặt theo cột (đổi cỡ cửa sổ, Khung lớn → đặt lại)."""
         rs = self.right_split
         if self._vsplit_user or not self.inspector_stack.isVisible() or rs.height() < 300:
             return
-        total = sum(rs.sizes())
-        top = min(self._viewer_default_height(), total - self.inspector_stack.minimumSizeHint().height())
-        if abs(rs.sizes()[0] - top) > 2:
-            rs.setSizes([top, total - top])
+        want = self._auto_viewer_sizes()
+        if abs(rs.sizes()[0] - want[0]) > 2:
+            rs.setSizes(want)
+
+    def _reset_viewer_split(self) -> None:
+        """Nhấp đúp vạch chia: về cách chia tự động, quên vị trí đã kéo."""
+        self._vsplit_user = False
+        self._vsplit_state = None
+        self.settings.remove("ui/viewer_split")
+        self._fit_viewer_split()
 
     def _viewer_split_moved(self, *_) -> None:
         self._vsplit_user = True  # người dùng tự kéo: từ đó giữ đúng chỗ đã kéo (cả lần mở app sau)
@@ -1092,6 +1101,9 @@ class MainWindow(QMainWindow):
     def eventFilter(self, obj, event) -> bool:  # noqa: N802
         if obj is getattr(self, "chip_box", None) and event.type() == QEvent.Type.Resize:
             QTimer.singleShot(0, self._fit_chips)
+        elif event.type() == QEvent.Type.MouseButtonDblClick and obj is getattr(self, "_vsplit_handle", None):
+            self._reset_viewer_split()
+            return True
         return super().eventFilter(obj, event)
 
     def resizeEvent(self, e) -> None:  # noqa: N802

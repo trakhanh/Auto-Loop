@@ -798,7 +798,7 @@ class TimelineBar(QWidget):
             p.drawText(QRectF(self.PAD_L + 10, top_m, track_w - 20, self.LANE_M),
                        Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
                        "Chỉ có tiếng nền" if self.ambient else
-                       "Chưa có nhạc · tiếng gốc của clip đang tắt (bật ở thẻ Khung & Tiếng, trang Video)" if self.source_off
+                       "Chưa có nhạc · tiếng gốc của clip đang tắt (bật ở thẻ Tiếng, trang Video)" if self.source_off
                        else "Không có âm thanh (chưa có nhạc, clip không có tiếng gốc)")
 
     def _paint_sticky_labels(self, p: QPainter, small) -> None:

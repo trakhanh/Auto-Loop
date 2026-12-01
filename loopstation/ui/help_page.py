@@ -247,7 +247,9 @@ topic("video", "Làm video", "film", "Trang Video: clip & số lần loop", hero
                    "<b>Xếp lần lượt từng loop</b> (Loop1, Loop2…), <b>Thư viện mẫu</b> (xem chủ đề Xen kẽ)."),
     ("Đặt nhanh", "bôi đen nhiều dòng rồi đặt số lần phát một lượt (gõ số, hoặc chọn ×1, ×10, ×70, 10p, 1h ở mũi tên ▾ cuối ô) → <b>Áp dụng</b>; <b>Bật tự giãn</b> / <b>Bỏ giãn</b>. "
                   "Hàng <i>Cắt đoạn &amp; hoà hình ▾</i>: <b>Áp dụng cắt</b> / <b>Lấy toàn bộ</b>, <b>Áp dụng nối</b> / <b>Bỏ nối</b>, <b>Nhân bản</b>, <b>Xem thử nối</b>."),
-    ("3 thẻ cài đặt", "<b>Độ dài</b> (tổng thời lượng, thứ tự, Intro/Outro) · <b>Khung &amp; Tiếng</b> (clip khác tỉ lệ, ảnh tĩnh, mờ dần cuối, tiếng gốc) · <b>Màu &amp; Logo</b>."),
+    ("4 thẻ cài đặt", "nằm dưới trình phát (kéo vạch chia để đổi chiều cao, nhấp đúp vạch chia để về như cũ): "
+                      "<b>Độ dài</b> (tổng thời lượng, thứ tự, Intro/Outro) · <b>Khung hình</b> (clip khác tỉ lệ, ảnh tĩnh, mờ dần cuối) · "
+                      "<b>Tiếng</b> (tiếng gốc clip, lọc tạp âm) · <b>Màu &amp; Logo</b>."),
     ("Dòng thời gian", "nhìn tổng thể: làn CLIP và làn NHẠC. <b>Kéo một khối clip</b> sang trái / phải để đổi thứ tự trong bảng (Ctrl+Z để quay lại); <b>kéo một khối bài nhạc</b> để đổi thứ tự playlist (đang ngẫu nhiên thì app hỏi chuyển sang theo thứ tự). "
                        "<b>Nhạc chạy từ clip nào</b>: dòng <b>♪ Nhạc chạy từ clip [5 ▾] tới [hết video ▾] · bài đầu [Bài 1 ▾]</b> ngay trên dòng thời gian, “Clip 5” là khối thứ 5 trên dòng thời gian (kể cả khi bảng lặp cả chuỗi). "
                        "Khỏi đếm số: <b>chuột phải khối clip</b> → <i>Nhạc bắt đầu từ clip này</i> / <i>Nhạc dừng ở hết clip này</i>, "
@@ -275,13 +277,14 @@ Nhân bản dòng, Xen kẽ clip nền…, Tạo bản lặp xuôi–ngược…
 <li>Clip khác độ phân giải / fps: không sao, app tự chuẩn hoá (thông tin hiện màu cam).</li>
 <li>Làm sai? <span class="k">Ctrl+Z</span> để quay lại.</li>
 </ul>
-<h2>Thẻ Khung &amp; Tiếng</h2>""" + examples([
+<h2>Thẻ Khung hình</h2>""" + examples([
     ("Clip khác tỉ lệ", "<b>Viền đen</b> (giữ nguyên tỉ lệ) · <b>Nền mờ</b> (đẹp cho clip dọc) · <b>Cắt</b> cho đầy khung · <b>Kéo giãn</b>. "
      "Chọn Cắt thì có thêm ô <b>Khi cắt, giữ</b>: phần giữa / bên trái (phía trên) / bên phải (phía dưới). "
      "Khung xuất khác tỉ lệ clip (vd Vuông 1:1 hay Dọc 9:16 với clip ngang) mà đang Viền đen: trang Video hiện dải "
      "gợi ý có <b>ảnh xem trước từng cách</b> — bấm ảnh để chọn."),
     ("Ảnh tĩnh", "mỗi ảnh hiện bao nhiêu giây một lần phát (mặc định 8 giây)"),
-    ("Mờ dần cuối video", "hình và tiếng nhỏ dần ở cuối (mặc định 3 giây)"),
+    ("Mờ dần cuối video", "hình và tiếng nhỏ dần ở cuối (mặc định 3 giây)")], ("Mục", "Chọn được")) + """
+<h2>Thẻ Tiếng</h2>""" + examples([
     ("Tiếng gốc clip", "<b>Giữ, trộn với nhạc</b> (mặc định) · <b>Chỉ tiếng gốc, không dùng nhạc</b> · <b>Tắt</b>"),
     ("Lọc tạp âm", "<b>Tắt</b> · <b>Nhẹ</b> (bớt ù, gió) · <b>Vừa — giống mẫu Premiere</b> · <b>Mạnh</b> (giữa các tiếng "
                    "bước chân câm hẳn) — lọc gió, ù nền trong tiếng gốc clip khi xuất")], ("Mục", "Chọn được")) + box(

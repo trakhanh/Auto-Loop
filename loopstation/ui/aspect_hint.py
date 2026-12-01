@@ -21,7 +21,7 @@ from . import widgets as w
 
 TOL = 0.08  # lệch tỉ lệ dưới ~8% (vd 1920×1080 vs 1920×1040) thì viền đen mảnh, không cần gợi ý
 TILE_H = 76
-_cache: dict[tuple, bytes] = {}  # ảnh xem trước đã dựng (dải gợi ý và thẻ Khung & Tiếng dùng chung)
+_cache: dict[tuple, bytes] = {}  # ảnh xem trước đã dựng (dải gợi ý và thẻ Khung hình dùng chung)
 _lock = threading.Lock()
 
 
@@ -80,7 +80,7 @@ class AspectTiles(QWidget):
     bấm ô khác → `picked`."""
     picked = Signal(str)
 
-    def __init__(self, tile_h: int = TILE_H, parent=None, note: str = " (đổi lại được ở thẻ Khung & Tiếng)"):
+    def __init__(self, tile_h: int = TILE_H, parent=None, note: str = " (đổi lại được ở thẻ Khung hình)"):
         super().__init__(parent)
         self.tile_h = tile_h
         self.note = note  # câu thêm cuối chú thích từng ô (trang Cắt & đổi tỉ lệ: không có)
@@ -216,7 +216,7 @@ class AspectHintBar(QFrame):
         self.text.setText(
             f"Khung xuất <b>{out_w}×{out_h}</b> ({shape(out_w, out_h)}) nhưng <b>{len(odd)} clip</b> là hình "
             f"{shape(cw, ch)} — với <b>Viền đen</b> sẽ có dải đen {bars}. <b>Chọn cách lấp khung</b> "
-            f"(ảnh xem trước từ <i>{Path(p).name}</i>; lúc nào cũng xem lại được ở thẻ Khung & Tiếng):")
+            f"(ảnh xem trước từ <i>{Path(p).name}</i>; lúc nào cũng xem lại được ở thẻ Khung hình):")
         self.tiles.show_for(out_w, out_h, odd[0], fit)
         self.setVisible(True)
 

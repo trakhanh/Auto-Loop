@@ -937,7 +937,11 @@ class VideoView(QWidget):
         return getattr(self, "_aspect", None) is not None
 
     def heightForWidth(self, w: int) -> int:  # noqa: N802
-        return int(w / self._aspect) if getattr(self, "_aspect", None) else -1
+        if not getattr(self, "_aspect", None):
+            return -1
+        h = int(w / self._aspect)
+        cap = getattr(self, "height_cap", None)  # khung chứa thấp hơn hình rộng hết cỡ: hình thu nhỏ, có viền hai bên
+        return max(self.minimumHeight(), min(h, cap)) if cap else h
 
     def set_image(self, img: QImage) -> None:
         self.image = img
@@ -1274,7 +1278,7 @@ class PreviewPanel(QFrame):
         self.wide_btn.setToolTip("Nới rộng khung xem trước (cột cài đặt hẹp lại). Bấm lần nữa để trả về như cũ. "
                                  "Muốn to hết màn hình: nút toàn màn hình hoặc nhấp đúp vào hình.")
         self.wide_btn.toggled.connect(self.wideToggled.emit)
-        top = QHBoxLayout()
+        top = self._top = QHBoxLayout()
         top.setContentsMargins(14, 10, 10, 6)
         top.setSpacing(8)
         top.addWidget(self.title)
@@ -1336,7 +1340,7 @@ class PreviewPanel(QFrame):
         lay.setSpacing(0)
         lay.addLayout(top)
         lay.addLayout(frame)
-        sl = QHBoxLayout()
+        sl = self._sl = QHBoxLayout()
         sl.setContentsMargins(12, 6, 12, 0)
         sl.addWidget(self.slider)
         lay.addLayout(sl)
@@ -1352,9 +1356,20 @@ class PreviewPanel(QFrame):
         self._on_state("empty")
 
     def _arrange(self) -> None:
-        """Đặt lại thanh điều khiển theo bề rộng: đủ chỗ thì 1 hàng (cụm nút phát ở giữa), hẹp thì 2 hàng."""
-        side = max(self._lw.sizeHint().width(), self._rw.sizeHint().width())
-        narrow = self.width() < self._mw.sizeHint().width() + 2 * side + 40
+        """Đặt lại thanh điều khiển theo bề rộng: đủ chỗ thì 1 hàng (cụm nút phát ở giữa); vừa vừa thì vẫn 1 hàng nhưng
+        bỏ tổng thời lượng (" / 03:00:00:00", rê chuột vào giờ để xem) — đỡ một hàng cho khung hình khi cột phải có cả
+        khung cài đặt bên dưới; hẹp hẳn thì 2 hàng."""
+        tc_w = self.tc.sizeHint().width()
+        side = max(tc_w + self.tc_total.sizeHint().width(), self._rw.sizeHint().width())
+        if self.width() >= self._mw.sizeHint().width() + 2 * side + 40:
+            narrow = False
+        elif self.width() >= (tc_w + self._mw.sizeHint().width() + self._rw.sizeHint().width()
+                              + 2 * self.bar.horizontalSpacing() + 40):
+            narrow = "one"
+        else:
+            narrow = True
+        if self.tc_total.isVisibleTo(self) != (narrow != "one"):
+            self.tc_total.setVisible(narrow != "one")
         short = self.width() < 360  # rất hẹp: giờ không có số khung (00:06:44)
         if short != self._short_tc:
             self._short_tc = short
@@ -1367,7 +1382,7 @@ class PreviewPanel(QFrame):
             self.bar.removeWidget(wd)
         for c in range(3):
             self.bar.setColumnStretch(c, 0)
-        if narrow:
+        if narrow is True:
             self.bar.addWidget(self._lw, 0, 0)
             self.bar.addWidget(self._rw, 0, 2)
             self.bar.addWidget(self._mw, 1, 0, 1, 3, Qt.AlignmentFlag.AlignHCenter)
@@ -1383,6 +1398,19 @@ class PreviewPanel(QFrame):
         super().resizeEvent(e)
         if hasattr(self, "bar"):
             self._arrange()
+            self._cap_view()
+
+    def _cap_view(self) -> None:
+        """Khung hình không đòi cao bằng cả bề rộng × 9/16: được bao nhiêu chỗ (trừ hàng trên, thanh tua, nút) thì hình
+        vừa bấy nhiêu, có viền hai bên — khung cài đặt nằm dưới trình phát không bị đẩy lọt ra ngoài."""
+        cap = max(self.view.minimumHeight(), self.height() - self.controls_height())
+        if cap != getattr(self.view, "height_cap", None):
+            self.view.height_cap = cap
+            self.view.updateGeometry()
+
+    def controls_height(self) -> int:
+        """Chiều cao hàng trên + thanh tua + nút điều khiển (không tính khung hình)."""
+        return sum(lay.sizeHint().height() for lay in (self._top, self._sl, self.bar))
 
     def _tc(self, t: float) -> str:
         return fmt_tc(t, self._fps()) if not getattr(self, "_short_tc", False) else fmt_time(t)
@@ -1472,6 +1500,7 @@ class PreviewPanel(QFrame):
         tl = self.player.tl
         self.slider.set_marks([it.start for it in tl.music_items[1:]] if tl is not None and total else [])
         self.tc_total.setText(" / " + self._tc(total))
+        self.tc.setToolTip("Tổng " + self._tc(total) if total else "")
         if tl is not None and total:
             if self.player.sch is not None:
                 self.info.setText(f"{tl.width}×{tl.height} · {float(tl.fps):g} fps")

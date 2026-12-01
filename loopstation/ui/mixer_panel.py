@@ -370,13 +370,13 @@ class MixerPanel(QGroupBox):
         elif mode == "video_only":
             self.music.set_usable(False, "Kiểu Chỉ video không dùng playlist nhạc.")
         elif source_audio == "only":
-            self.music.set_usable(False, "Đang chọn “Chỉ tiếng gốc clip” (trang Video → Khung & Tiếng).")
+            self.music.set_usable(False, "Đang chọn “Chỉ tiếng gốc clip” (trang Video → thẻ Tiếng).")
         else:
             self.music.set_usable(True)
         show_src = mode != "music_only"
         if show_src:
             if source_audio == "off" and not bookend_audio:
-                self.source.set_usable(False, "Tiếng gốc clip đang tắt (trang Video → Khung & Tiếng).")
+                self.source.set_usable(False, "Tiếng gốc clip đang tắt (trang Video → thẻ Tiếng).")
             else:
                 self.source.set_usable(True)
         self.source.set_visible(show_src)

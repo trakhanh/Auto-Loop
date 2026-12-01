@@ -1238,7 +1238,7 @@ class VideoTab(QWidget):
             d = self.image_dur.value()
             it.setText(COL_INFO, f"Ảnh {info.width}×{info.height} · {d:g}s/lần")
             it.setForeground(COL_INFO, theme.qcolor("text_disabled") if skipped else theme.qcolor("info_text"))
-            it.setToolTip(COL_INFO, "Ảnh tĩnh — thời lượng mỗi lần phát chỉnh ở thẻ Khung & Tiếng")
+            it.setToolTip(COL_INFO, "Ảnh tĩnh — thời lượng mỗi lần phát chỉnh ở thẻ Khung hình")
         else:
             d = info.duration
             text = f"{info.width}×{info.height} · {info.fps_text()} fps · {info.duration:.1f}s"
@@ -1311,7 +1311,7 @@ class VideoTab(QWidget):
 
     def set_aspect_hint(self, out_w: int, out_h: int, clips: list[tuple[str, int, int, float]]) -> None:
         """Khung xuất và các clip đang dùng (cửa sổ chính gọi sau mỗi lần tính lại dòng thời gian): dải gợi ý phía
-        trên bảng (chỉ khi đang Viền đen) + ô ảnh xem trước luôn có ở thẻ Khung & Tiếng (đổi bao nhiêu lần cũng được)."""
+        trên bảng (chỉ khi đang Viền đen) + ô ảnh xem trước luôn có ở thẻ Khung hình (đổi bao nhiêu lần cũng được)."""
         from .aspect_hint import differs, shape
         fit = self.collect_fit()
         self.aspect_bar.update_hint(out_w, out_h, clips, fit)
@@ -1341,7 +1341,7 @@ class VideoTab(QWidget):
         label = dict(FIT).get("crop" if value.startswith("crop") else value, value)
         if value.startswith("crop"):
             label += " — giữ " + dict(CROP_KEEP)[value].lower()
-        self.status.setText(f"Clip khác tỉ lệ: {label}. Đổi lại ở thẻ Khung & Tiếng.")
+        self.status.setText(f"Clip khác tỉ lệ: {label}. Đổi lại ở thẻ Khung hình.")
         self.notify.emit(f"Đã đổi cách lấp khung: {label}", "ok")
         self._emit()
 

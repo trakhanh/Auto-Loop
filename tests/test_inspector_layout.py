@@ -83,6 +83,22 @@ def win():
     shutil.rmtree(scratch, ignore_errors=True)
 
 
+def _content_need(win) -> int:
+    h = win.right_split.height()
+    return 300 if h >= 600 else h // 2
+
+
+def _player_ok(win) -> None:
+    """Trình phát vẫn xem được: khung hình ≥ 120 px, không đòi đủ 16:9 theo bề rộng (hình có viền hai bên), hàng nút
+    nằm trọn trong trình phát (không bị khung cài đặt che)."""
+    pp = win.viewer
+    assert pp.view.height() >= 120
+    assert pp.view.height() <= int(pp.view.width() * 9 / 16) + 2
+    play = pp.play_btn
+    bottom = play.mapTo(pp, play.rect().bottomLeft()).y()
+    assert play.isVisible() and bottom <= pp.height(), (bottom, pp.height())
+
+
 def _plain(text: str) -> str:
     return text.replace("&&", "&").replace("●", "").strip()
 
@@ -100,8 +116,8 @@ def test_settings_visible_1440(win):
         assert bar.rect().contains(r), f"thẻ {i} thò ra ngoài thanh thẻ"
         tl = bar.mapTo(win, r.topLeft())
         assert win.rect().contains(QRect(tl, r.size())), f"thẻ {_plain(vt.right_tabs.tabText(i))} ra ngoài cửa sổ"
-    # phần đầu thẻ thấy được: khung cài đặt không bị ép còn mỗi thanh thẻ
-    assert vt.right_tabs.currentWidget().height() >= 110  # tiêu đề nhóm + 1–2 hàng đầu; dài hơn thì cuộn trong thẻ
+    # khung cài đặt dùng được không phải cuộn cả trang: phần nội dung thẻ ≥ 300 px (cột thấp thì ≥ nửa cột)
+    assert vt.right_tabs.currentWidget().height() >= _content_need(win)
     for k in vt.TAB_KEYS:
         vt.show_tab(k)
         pump(0.05)
@@ -126,9 +142,7 @@ def test_inspector_under_player(win):
     assert win.inspector_stack.widget(0) is vt.inspector()
     assert win.work.indexOf(rs) == 1  # cột phải của cửa sổ là vạch chia dọc
     assert not hasattr(vt, "settings_btn")  # bỏ nút cuộn "Cài đặt video"
-    # trình phát không bị ép dẹt: khung hình 16:9 đủ cao theo bề rộng cột
-    view = win.viewer.view
-    assert view.height() >= int(view.width() * 9 / 16) - 4
+    _player_ok(win)
 
 
 @child
@@ -234,3 +248,55 @@ def test_wide_viewer_still_widens_column(win):
     win.viewer.wide_btn.click()
     pump(0.6)
     assert abs(win.right_split.width() - before) <= 6
+
+
+@child
+def test_restore_banner_keeps_settings_usable(win):
+    """Dải "Lần trước app bị tắt đột ngột…" chiếm thêm một hàng: khung cài đặt vẫn đủ dùng, trình phát vẫn xem được."""
+    win.go_to(0)
+    win.restore_text.setText("Lần trước app bị tắt đột ngột (mất điện, máy khởi động lại…). Đã khôi phục dự án.")
+    win.restore_banner.setVisible(True)
+    pump(0.4)
+    try:
+        content = win.video_tab.right_tabs.currentWidget().height()
+        assert content >= (220 if CHILD_FONT == "10" else 200), content
+        _player_ok(win)
+    finally:
+        win.restore_banner.setVisible(False)
+        pump(0.3)
+
+
+@child
+def test_double_click_handle_resets_auto_split(win):
+    from PySide6.QtCore import QSettings, Qt
+    from PySide6.QtTest import QTest
+    win.go_to(0)
+    pump(0.2)
+    rs = win.right_split
+    auto = rs.sizes()
+    total = sum(auto)
+    rs.setSizes([total - 150, 150])
+    rs.splitterMoved.emit(total - 150, 1)  # = người dùng kéo
+    pump(0.1)
+    win._save_viewer_split()
+    st = QSettings(win._test_ini, QSettings.Format.IniFormat)
+    assert st.value("ui/viewer_split") is not None and rs.sizes() != auto
+    handle = rs.handle(1)
+    QTest.mouseDClick(handle, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, handle.rect().center())
+    pump(0.2)
+    assert not win._vsplit_user and win._vsplit_state is None
+    st.sync()
+    assert st.value("ui/viewer_split") is None
+    assert all(abs(a - b) <= 3 for a, b in zip(rs.sizes(), auto)), (rs.sizes(), auto)
+    assert win.video_tab.right_tabs.currentWidget().height() >= _content_need(win)
+
+
+def test_no_source_points_to_old_tab_name():
+    """Thẻ "Khung & Tiếng" đã tách thành "Khung hình" và "Tiếng": không chữ nào trong giao diện còn chỉ tới thẻ cũ."""
+    bad = []
+    for f in (ROOT / "loopstation" / "ui").rglob("*.py"):
+        text = f.read_text(encoding="utf-8")
+        for old in ("Khung & Tiếng", "Khung && Tiếng", "Khung &amp; Tiếng"):
+            if old in text:
+                bad.append(f"{f.name}: {old}")
+    assert not bad, bad

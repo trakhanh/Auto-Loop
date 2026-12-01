@@ -93,7 +93,7 @@ def test_video_tab_hint_and_pick(clip, tmp_path):
     assert tab._f_img.isRowVisible(tab.crop_keep)
     tab.set_aspect_hint(1080, 1080, [(str(clip), 320, 180, 2.0)])
     assert not bar.isVisible()  # đã chọn Cắt: không gợi ý nữa
-    # ảnh xem trước vẫn còn ở thẻ Khung & Tiếng, đổi lại bao nhiêu lần cũng được
+    # ảnh xem trước vẫn còn ở thẻ Khung hình, đổi lại bao nhiêu lần cũng được
     assert tab._f_img.isRowVisible(tab.fit_tiles) and tab.fit_tiles._current == "crop_l"
     tab.fit_tiles._tiles["blur"].click()
     assert tab.collect().fit == "blur" and tab.fit_tiles._current == "blur"
