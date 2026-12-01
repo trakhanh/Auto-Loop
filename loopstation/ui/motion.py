@@ -69,7 +69,8 @@ class UiMotion(QObject):
         else:
             area = obj.parentWidget() if isinstance(obj, QWidget) else None
             if isinstance(area, QAbstractScrollArea) and obj is area.viewport() \
-                    and not isinstance(area, QPlainTextEdit):  # ô chữ cuộn theo dòng: để mặc định
+                    and not isinstance(area, QPlainTextEdit) \
+                    and not area.property("wheelZoom"):  # ô chữ cuộn theo dòng / khung ảnh lăn = phóng
                 bar = area.verticalScrollBar()
         if bar is None or bar.maximum() <= bar.minimum() or not bar.isEnabled():
             return False

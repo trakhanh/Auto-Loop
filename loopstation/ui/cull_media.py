@@ -80,6 +80,7 @@ class PosterLoader(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._closed = False
+        self._inflight: dict[str, int] = {}  # file đang được FFmpeg / bộ giải mã đọc (đừng chuyển vào rác lúc này)
         self._mem: OrderedDict[str, QImage] = OrderedDict()
         self._lock = threading.Lock()
         self._pool = ThreadPoolExecutor(max_workers=3)
@@ -117,10 +118,31 @@ class PosterLoader(QObject):
         except RuntimeError:
             pass
 
+    @staticmethod
+    def _norm(path) -> str:
+        return os.path.normcase(os.path.abspath(str(path)))
+
+    def busy(self, paths) -> bool:
+        """Có file nào trong `paths` đang được đọc để làm ảnh bìa không."""
+        keys = {self._norm(p) for p in paths}
+        with self._lock:
+            return any(self._inflight.get(k) for k in keys)
+
     def _work(self, path: str) -> None:
         if self._closed:
             return
-        img = self._render(path) or QImage()
+        key = self._norm(path)
+        with self._lock:
+            self._inflight[key] = self._inflight.get(key, 0) + 1
+        try:
+            img = self._render(path) or QImage()
+        finally:
+            with self._lock:
+                n = self._inflight.get(key, 1) - 1
+                if n > 0:
+                    self._inflight[key] = n
+                else:
+                    self._inflight.pop(key, None)
         if self._closed:
             return
         try:
@@ -261,9 +283,13 @@ class KeyButton(QPushButton):
 
 # ---------------------------------------------------------------- khung ảnh phóng / kéo
 class ImageView(QGraphicsView):
-    """Ảnh vừa khung; con lăn phóng ×1,25 ngay dưới con trỏ (tối đa 32×), kéo để di chuyển. `viewChanged` để bên kia
-    theo cùng (tỉ lệ, vị trí ngang %, dọc %)."""
+    """Ảnh vừa khung; con lăn phóng ×1,25 ngay dưới con trỏ (tối đa 32×), kéo để di chuyển.
+
+    Đồng bộ hai bên theo TỈ LỆ SO VỚI VỪA KHUNG của từng bên (ảnh 400×300 và 1600×1200 cùng "vừa khung", phóng ×1,25
+    bên này thì bên kia cũng ×1,25 so với vừa khung của nó) cùng vị trí kéo (%). `viewChanged(hệ số, ngang %, dọc %)`
+    chỉ phát khi người dùng lăn / kéo — nạp ảnh, Vừa khung, 100% không phát (hai nút đó bấm cho cả hai bên)."""
     viewChanged = Signal(float, float, float)
+    scaleShown = Signal(float)  # tỉ lệ thật đang hiện (cho nhãn %), phát cả khi nạp ảnh / vừa khung
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -278,12 +304,13 @@ class ImageView(QGraphicsView):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setProperty("wheelZoom", True)  # con lăn = phóng, không để bộ cuộn mượt của app giành
         self.scale_now = 1.0
-        self._min = 0.01
+        self.fit_scale = 1.0
         self._fit_mode = True  # đang "vừa khung": đổi cỡ khung thì vừa lại
-        self._syncing = False
-        self.horizontalScrollBar().valueChanged.connect(self._emit)
-        self.verticalScrollBar().valueChanged.connect(self._emit)
+        self._quiet = 0  # đang tự đổi (nạp ảnh, vừa khung, theo bên kia): không phát viewChanged
+        self.horizontalScrollBar().valueChanged.connect(self._panned)
+        self.verticalScrollBar().valueChanged.connect(self._panned)
         self._paint_bg()
         theme.on_change(self, lambda v: v._paint_bg())
 
@@ -292,73 +319,120 @@ class ImageView(QGraphicsView):
 
     def set_image(self, img: QImage | None) -> None:
         pix = QPixmap.fromImage(img) if img is not None and not img.isNull() else QPixmap()
-        self._item.setPixmap(pix)
-        self._scene.setSceneRect(self._item.boundingRect())
+        self._quiet += 1
+        try:
+            self._item.setPixmap(pix)
+            self._scene.setSceneRect(self._item.boundingRect())
+        finally:
+            self._quiet -= 1
         self.fit()
 
     def has_image(self) -> bool:
         return not self._item.pixmap().isNull()
 
+    def is_fit(self) -> bool:
+        return self._fit_mode
+
+    def zoom(self) -> float:
+        """Hệ số phóng so với vừa khung (1 = vừa khung)."""
+        return self.scale_now / self.fit_scale if self.fit_scale > 0 else 1.0
+
+    def _calc_fit(self) -> float:
+        r = self._scene.sceneRect()
+        vp = self.viewport().rect()
+        if r.width() <= 0 or r.height() <= 0 or vp.width() <= 0 or vp.height() <= 0:
+            return 1.0
+        return min((vp.width() - 2) / r.width(), (vp.height() - 2) / r.height())
+
+    def _set_scale(self, scale: float) -> None:
+        self._quiet += 1
+        try:
+            self.setTransform(QTransform().scale(scale, scale))
+            self.scale_now = scale
+        finally:
+            self._quiet -= 1
+        self.scaleShown.emit(scale)
+
     def fit(self) -> None:
+        """Vừa khung (không phát cho bên kia — nút Vừa khung bấm cho cả hai bên)."""
         self._fit_mode = True
         if not self.has_image():
             return
-        self.fitInView(self._scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
-        self.scale_now = self.transform().m11()
-        self._min = min(self.scale_now * 0.5, 1.0)
-        self._emit()
+        self.fit_scale = self._calc_fit()
+        self._set_scale(self.fit_scale)
+        self._quiet += 1
+        try:
+            self.centerOn(self._item)
+        finally:
+            self._quiet -= 1
 
     def actual(self) -> None:
+        if not self.has_image():
+            return
         self._fit_mode = False
-        self.setTransform(QTransform())
-        self.scale_now = 1.0
-        self._emit()
+        self.fit_scale = self._calc_fit()
+        self._set_scale(1.0)
+
+    def _min_scale(self) -> float:
+        return min(self.fit_scale * 0.5, 1.0)
 
     def wheelEvent(self, e) -> None:  # noqa: N802
-        if not self.has_image() or self._syncing:
+        if not self.has_image():
             return
         dy = e.angleDelta().y()
         if not dy:
             return
-        target = max(self._min, min(ZOOM_MAX, self.scale_now * (ZOOM_STEP if dy > 0 else 1 / ZOOM_STEP)))
+        e.accept()
+        target = max(self._min_scale(), min(ZOOM_MAX, self.scale_now * (ZOOM_STEP if dy > 0 else 1 / ZOOM_STEP)))
         f = target / self.scale_now
         if abs(f - 1.0) < 1e-6:
             return  # chạm biên
         self._fit_mode = False
-        self.scale(f, f)
-        self.scale_now = target
+        self._quiet += 1
+        try:
+            self.scale(f, f)  # neo dưới con trỏ
+            self.scale_now = target
+        finally:
+            self._quiet -= 1
+        self.scaleShown.emit(target)
         self._emit()
-        e.accept()
 
-    def _emit(self, *_a) -> None:
-        if self._syncing:
-            return
+    def _pos(self) -> tuple[float, float]:
         h, v = self.horizontalScrollBar(), self.verticalScrollBar()
-        hp = h.value() / h.maximum() if h.maximum() > 0 else 0.0
-        vp = v.value() / v.maximum() if v.maximum() > 0 else 0.0
-        self.viewChanged.emit(self.scale_now, hp, vp)
+        hp = (h.value() - h.minimum()) / (h.maximum() - h.minimum()) if h.maximum() > h.minimum() else 0.5
+        vp = (v.value() - v.minimum()) / (v.maximum() - v.minimum()) if v.maximum() > v.minimum() else 0.5
+        return hp, vp
 
-    def sync_from(self, scale: float, hp: float, vp: float) -> None:
+    def _panned(self, *_a) -> None:
+        if not self._quiet:
+            self._emit()
+
+    def _emit(self) -> None:
+        hp, vp = self._pos()
+        self.viewChanged.emit(self.zoom(), hp, vp)
+
+    def sync_from(self, zoom: float, hp: float, vp: float) -> None:
+        """Theo bên kia: cùng hệ số so với vừa khung của bên này, cùng vị trí kéo."""
         if not self.has_image():
             return
-        self._syncing = True
+        self.fit_scale = self._calc_fit()
+        target = max(self._min_scale(), min(ZOOM_MAX, self.fit_scale * zoom))
+        self._fit_mode = False
+        self._set_scale(target)
+        self._quiet += 1
         try:
-            self._fit_mode = False
-            self.setTransform(QTransform())
-            self.scale(scale, scale)
-            self.scale_now = scale
             h, v = self.horizontalScrollBar(), self.verticalScrollBar()
-            h.setValue(int(hp * h.maximum()))
-            v.setValue(int(vp * v.maximum()))
+            h.setValue(round(h.minimum() + hp * (h.maximum() - h.minimum())))
+            v.setValue(round(v.minimum() + vp * (v.maximum() - v.minimum())))
         finally:
-            self._syncing = False
+            self._quiet -= 1
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
         if self._fit_mode and self.has_image():
-            self.fitInView(self._scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
-            self.scale_now = self.transform().m11()
-            self._min = min(self.scale_now * 0.5, 1.0)
+            self.fit()  # vẫn vừa khung khi khung đổi cỡ
+        elif self.has_image():
+            self.fit_scale = self._calc_fit()
 
 
 # ---------------------------------------------------------------- một bên của cặp 1-vs-1
@@ -401,7 +475,8 @@ class MediaPanel(QFrame):
 
         self.stack = QStackedWidget()
         self.image = ImageView()
-        self.image.viewChanged.connect(self._view_changed)
+        self.image.viewChanged.connect(self.viewChanged.emit)
+        self.image.scaleShown.connect(lambda sc: self.zoom_label.setText(f"{round(sc * 100)}%"))
         self.message = QLabel("")
         self.message.setObjectName("muted")
         self.message.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -581,12 +656,16 @@ class MediaPanel(QFrame):
     def at_end(self) -> bool:
         return self.player is not None and self.player.mediaStatus() == QMediaPlayer.MediaStatus.EndOfMedia
 
-    def set_play(self, on: bool) -> None:
+    def set_play(self, on: bool, wait_at_end: bool = False) -> None:
+        """Phát / dừng. `wait_at_end`: bên đã hết đứng chờ ở cuối (chỉ giữ ý định phát) để không lệch bên kia."""
         if not self.is_video() or self.player is None:
             return
         self._intent = on
         if on:
             if self.at_end():
+                if wait_at_end:
+                    self._paint_icons()
+                    return
                 self.player.setPosition(0)
             self.player.play()
         else:
@@ -681,14 +760,9 @@ class MediaPanel(QFrame):
                 self.player.play()
         self.seekRequested.emit(ms)
 
-    def _view_changed(self, scale: float, hp: float, vp: float) -> None:
-        self.zoom_label.setText(f"{round(scale * 100)}%")
-        self.viewChanged.emit(scale, hp, vp)
-
-    def sync_view(self, scale: float, hp: float, vp: float) -> None:
+    def sync_view(self, zoom: float, hp: float, vp: float) -> None:
         if not self.is_video():
-            self.image.sync_from(scale, hp, vp)
-            self.zoom_label.setText(f"{round(scale * 100)}%")
+            self.image.sync_from(zoom, hp, vp)
 
 
 class _Fade(QWidget):
@@ -776,8 +850,13 @@ class PairView(QWidget):
     def toggle_play(self) -> None:
         """Space: phát / dừng CẢ HAI cùng lúc (ChonHinh bật từng bên riêng nên hay lệch nhau)."""
         on = not self.playing()
-        for pn in self.videos():
-            pn.set_play(on)
+        vids = self.videos()
+        ended = [pn for pn in vids if pn.at_end()]
+        # bên ngắn đã hết đứng chờ: phát tiếp thì nó vẫn chờ tới khi bên dài hết rồi cùng phát lại từ đầu
+        # (không cho nó chạy lại từ 0 lệch với bên dài); cả hai đã hết thì cùng phát lại từ đầu
+        wait = on and 0 < len(ended) < len(vids)
+        for pn in vids:
+            pn.set_play(on, wait_at_end=wait and pn in ended)
 
     def seek_by(self, ms: int) -> None:
         vids = self.videos()
@@ -941,6 +1020,20 @@ class GridTile(QFrame):
 
     def source(self) -> str:
         return self.player.source().toLocalFile() if self.player is not None else ""
+
+    def set_speed(self, speed: float) -> None:
+        self._speed = speed
+        if self.player is not None:
+            self.player.setPlaybackRate(speed)
+
+    def set_muted(self, muted: bool) -> None:
+        self._muted = muted
+        if self.audio is not None:
+            self.audio.setMuted(muted)
+
+    def pause(self) -> None:
+        if self.player is not None:
+            self.player.pause()
 
     def release(self) -> None:
         """Dừng và nhả file trước khi chuyển vào rác / dựng lại lưới."""

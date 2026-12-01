@@ -39,6 +39,7 @@ COUNT_TIPS = {"auto": "Số cảnh = số dòng kịch bản hoặc số cảnh 
               "manual": "Tự gõ tổng số cảnh — để biết cả các cảnh cuối chưa có file"}
 SEEK_MS = 5000
 RELEASE_MS = 100  # chờ Windows nhả file sau khi dừng trình phát
+POSTER_WAIT_MS = 2000  # chờ tối đa FFmpeg đọc xong ảnh bìa của file sắp loại
 SCRIPT_DEBOUNCE_MS = 250
 SCENE_ROLE = Qt.ItemDataRole.UserRole
 STATUS_TONE = {"done": "success_text", "active": "accent_text", "pending": "text_2", "missing": "danger_text",
@@ -268,7 +269,8 @@ class CullPage(QWidget):
         v.addWidget(self.grid_host, 1)
         bar = QHBoxLayout()
         bar.setSpacing(theme.SP['sm'])
-        self.grid_hint = w.ElidedLabel("Phím 1–9 loại ô có số đó · Ctrl+Z hoàn tác · còn 2 bản thì tự sang so 1-vs-1")
+        self.grid_hint = w.ElidedLabel("Phím 1–9 loại ô có số đó · Del loại cả cảnh (hỏi trước) · Ctrl+Z hoàn tác · "
+                                       "còn 2 bản thì tự sang so 1-vs-1")
         self.grid_hint.setObjectName("muted")  # một dòng, hẹp thì rút gọn "…" (đủ chữ trong tooltip)
         self.next_btn = QPushButton("Lượt tiếp theo")
         theme.tag(self.next_btn, variant="ghost")
@@ -277,8 +279,9 @@ class CullPage(QWidget):
         self.next_btn.clicked.connect(self.next_batch)
         self.pair_btn = QPushButton("So 1-vs-1")
         theme.tag(self.pair_btn, variant="ghost")
-        self.pair_btn.setToolTip("So hai bản đầu của lưới cạnh nhau, to hơn. Chọn xong sẽ quay lại lưới nếu cảnh còn "
-                                 "nhiều hơn 2 bản")
+        self.pair_btn.setToolTip("So hai bản đầu của lưới cạnh nhau, to hơn. Giữ trái / Giữ phải / Loại cả hai xong "
+                                 "thì quay lại lưới nếu cảnh còn nhiều hơn 2 bản. Giữ cả hai / Bỏ qua thì cả cảnh coi "
+                                 "như xong (kể cả các bản không có trong cặp)")
         self.pair_btn.clicked.connect(self.force_pair)
         self.trash_all_btn = QPushButton("Loại tất cả bản đang hiện")
         theme.tag(self.trash_all_btn, variant="danger")
@@ -589,9 +592,7 @@ class CullPage(QWidget):
         self.settings.setValue("cull/speed", self.speed())
         self.pair.set_speed(self.speed())
         for t in self._tiles:
-            if t.player is not None:
-                t.player.setPlaybackRate(self.speed())
-            t._speed = self.speed()
+            t.set_speed(self.speed())
 
     def _sound_changed(self, *_a) -> None:
         if self._loading:
@@ -599,9 +600,7 @@ class CullPage(QWidget):
         self.settings.setValue("cull/sound", self.sound_box.currentData())
         self.pair.set_muted(self.muted())
         for t in self._tiles:
-            t._muted = self.muted()
-            if t.audio is not None:
-                t.audio.setMuted(self.muted())
+            t.set_muted(self.muted())
 
     def _apply_script(self, save: bool = True) -> None:
         text = self.script_edit.toPlainText()
@@ -984,8 +983,7 @@ class CullPage(QWidget):
         for pn in self.pair.panels():
             pn.set_play(False)
         for t in self._tiles:
-            if t.player is not None:
-                t.player.pause()
+            t.pause()
 
     @staticmethod
     def _settle(ms: int) -> None:
@@ -996,7 +994,17 @@ class CullPage(QWidget):
 
     # ================================================================ thao tác
     def _ask(self, title: str, text: str) -> bool:
-        return QMessageBox.question(self, title, text) == QMessageBox.StandardButton.Yes
+        """Hỏi trước việc loại / dọn: nút mặc định là Không (lỡ Enter / Space không xác nhận)."""
+        sb = QMessageBox.StandardButton
+        return QMessageBox.question(self, title, text, sb.Yes | sb.No, sb.No) == sb.Yes
+
+    def _wait_posters(self, files: list[Path]) -> None:
+        """Ảnh bìa đang được FFmpeg đọc từ chính file sắp loại: chờ tối đa POSTER_WAIT_MS cho xong (Windows khoá
+        file đang mở). Quá hạn thì vẫn chuyển — move_to_trash còn tự thử lại 10 lần."""
+        waited = 0
+        while self.loader.busy(files) and waited < POSTER_WAIT_MS:
+            self._settle(50)
+            waited += 50
 
     def _trash(self, files: list[Path], scene: int | None) -> bool:
         if self._busy or not files or self._folder is None:
@@ -1005,6 +1013,7 @@ class CullPage(QWidget):
         try:
             if self._release_all():  # Windows khoá file đang phát: dừng, nhả nguồn, chờ rồi mới chuyển
                 self._settle(RELEASE_MS)
+            self._wait_posters(files)
             try:
                 pairs = culling.move_to_trash(self._folder, files)
             except OSError as e:
@@ -1014,11 +1023,10 @@ class CullPage(QWidget):
             notes = culling.load_notes(self._folder)
             moved = {orig.name: notes.pop(orig.name) for orig, _ in pairs if orig.name in notes}
             if moved:
-                try:
-                    culling.save_notes(self._folder, notes)
-                except OSError:
-                    pass
-            if pairs:
+                self._write_notes(notes)
+            if not pairs:  # mọi file đã bị xoá / chuyển ở ngoài app
+                self.notice.emit("File không còn trong thư mục — đã quét lại", "warn")
+            else:
                 self.undo_stack.push(culling.UndoStep(pairs, moved, scene, "trash"))
                 name = pairs[0][0].name if len(pairs) == 1 else f"{len(pairs)} file"
                 self.notice.emit(f"Đã loại {name} · Ctrl+Z để hoàn tác", "ok")
@@ -1060,6 +1068,12 @@ class CullPage(QWidget):
 
     def skip(self) -> None:
         self._mark("skip")
+
+    def _write_notes(self, notes: dict[str, str]) -> None:
+        try:
+            culling.save_notes(self._folder, notes)
+        except OSError as e:
+            self.notice.emit(f"Không ghi được ghi chú ({culling.NOTES_FILE}): {e}", "warn")
 
     def _save_progress(self) -> None:
         try:
@@ -1120,24 +1134,30 @@ class CullPage(QWidget):
         try:
             if step.pairs and self._release_all():
                 self._settle(RELEASE_MS)
-            restored, errs = culling.restore(step.pairs)
+            restored, errs, renamed = [], [], {}
+            for orig, trashed in step.pairs:  # từng file: biết file nào phải về tên " (2)" (chỗ cũ đã có file)
+                ok, err = culling.restore([(orig, trashed)])
+                restored += ok
+                errs += err
+                if ok and ok[0].name != Path(orig).name:
+                    renamed[Path(orig).name] = ok[0].name
             if step.notes and self._folder is not None:
                 notes = culling.load_notes(self._folder)
-                notes.update(step.notes)
-                try:
-                    culling.save_notes(self._folder, notes)
-                except OSError:
-                    pass
+                for name, text in step.notes.items():
+                    notes[renamed.get(name, name)] = text  # ghi chú đi theo tên file mới
+                self._write_notes(notes)
+            if renamed:
+                self.notice.emit("Chỗ cũ đã có file cùng tên — trả về thành: " + ", ".join(renamed.values()), "warn")
             if step.kind in ("keep", "skip") and step.scene is not None:
                 self._progress.pop(step.scene, None)
                 self._save_progress()
             if errs:
                 more = f" và {len(errs) - 3} file khác" if len(errs) > 3 else ""
                 self.notice.emit("Không trả lại được: " + "; ".join(errs[:3]) + more, "warn")
-            elif restored:
+            elif restored and not renamed:
                 name = restored[0].name if len(restored) == 1 else f"{len(restored)} file"
                 self.notice.emit(f"Đã hoàn tác: trả lại {name}", "ok")
-            else:
+            elif not restored:
                 verb = "Giữ cả hai" if step.kind == "keep" else "Bỏ qua"
                 self.notice.emit(f"Đã hoàn tác {verb} ở cảnh {step.scene}", "ok")
             self._after_change(step.scene)
@@ -1171,10 +1191,13 @@ class CullPage(QWidget):
             return
         try:
             k = culling.empty_trash(self._folder, _to_os_trash)
-            self.notice.emit(f"Đã đưa {k} file vào Thùng rác Windows", "ok")
         except OSError as e:
+            # dọn dở: các bước hoàn tác vẫn giữ — file còn trong rác vẫn lấy lại được, file đã đi thì báo tên khi
+            # hoàn tác
             self.notice.emit(str(e), "error")
-        self.undo_stack.clear()
+        else:
+            self.undo_stack.clear()
+            self.notice.emit(f"Đã đưa {k} file vào Thùng rác Windows", "ok")
         self._scan()
         self._refresh_side()
         self._refresh_head()

@@ -613,3 +613,163 @@ def test_rename_handoff(win, tmp_path):
     assert trashed(folder) == ["1_c.png"]
     win.go_to(mw.HOME_PAGE)
     pump(0.1)
+
+
+# ---------- vòng sửa 1 ----------
+def test_image_zoom_syncs_relative_to_own_fit(env, tmp_path):
+    """Ảnh khác độ phân giải: cả hai vừa khung của mình; lăn ×1,25 bên này → bên kia ×1,25 so với vừa khung của nó;
+    Vừa khung → cả hai về vừa khung; đổi cỡ khung vẫn vừa khung."""
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtGui import QWheelEvent
+    from loopstation.ui.cull_media import PairView
+    from PySide6.QtGui import QColor, QImage
+    small, big = tmp_path / "1_small.png", tmp_path / "1_big.png"
+    for p, (w_, h_) in ((small, (400, 300)), (big, (1600, 1200))):
+        im = QImage(w_, h_, QImage.Format.Format_RGB32)
+        im.fill(QColor(30, 60, 90))
+        im.save(str(p))
+    pv = PairView()
+    pv.resize(1000, 520)
+    pv.show()
+    pv.show_pair(small, big, 1.0, True)
+    t = time.time()
+    while time.time() - t < 3 and not (pv.left.image.has_image() and pv.right.image.has_image()):
+        pump(0.05)
+    pump(0.1)
+    L, R = pv.left.image, pv.right.image
+    try:
+        assert L.is_fit() and R.is_fit()
+        assert abs(L.zoom() - 1) < 1e-6 and abs(R.zoom() - 1) < 1e-6
+        assert abs(L.scale_now / R.scale_now - 4) < 0.05  # mỗi bên vừa khung của mình
+        c = QPointF(L.viewport().rect().center())
+        ev = QWheelEvent(c, L.viewport().mapToGlobal(c), QPoint(0, 0), QPoint(0, 120), Qt.MouseButton.NoButton,
+                         Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False)
+        L.wheelEvent(ev)
+        pump(0.05)
+        assert abs(L.zoom() - 1.25) < 1e-3 and abs(R.zoom() - 1.25) < 1e-3
+        assert abs(R.scale_now - R.fit_scale * 1.25) < 1e-6 and not R.is_fit()
+        pv.left.fit_btn.click()
+        pump(0.05)
+        assert L.is_fit() and R.is_fit() and abs(L.zoom() - 1) < 1e-6 and abs(R.zoom() - 1) < 1e-6
+        pv.resize(700, 400)
+        pump(0.1)
+        assert L.is_fit() and R.is_fit() and abs(L.scale_now - L._calc_fit()) < 1e-6
+    finally:
+        pv.release()
+        pv.deleteLater()
+        pump(0.05)
+
+
+def test_play_after_short_clip_waits_keeps_sync(env):
+    """Bên ngắn đã hết đứng chờ, dừng rồi phát lại: bên ngắn vẫn chờ (không chạy lại từ 0 lệch bên dài)."""
+    from loopstation.ui.cull_media import PairView
+
+    class Fake:
+        def __init__(self, ended):
+            self.ended, self.intent, self.calls = ended, True, []
+
+        def wants_play(self):
+            return self.intent
+
+        def at_end(self):
+            return self.ended
+
+        def set_play(self, on, wait_at_end=False):
+            self.intent = on
+            self.calls.append((on, wait_at_end))
+
+    pv = PairView()
+    short, long_ = Fake(True), Fake(False)
+    pv.videos = lambda: [short, long_]
+    pv.toggle_play()  # dừng cả hai
+    assert short.calls[-1] == (False, False) and long_.calls[-1] == (False, False)
+    pv.toggle_play()  # phát: bên ngắn vẫn chờ ở cuối, bên dài chạy tiếp
+    assert short.calls[-1] == (True, True) and long_.calls[-1] == (True, False)
+    long_.ended = True  # cả hai đã hết: cùng phát lại từ đầu
+    pv.toggle_play()
+    pv.toggle_play()
+    assert short.calls[-1] == (True, False) and long_.calls[-1] == (True, False)
+    pv.deleteLater()
+
+
+def test_trash_waits_for_poster_job(page, folder):
+    from PySide6.QtCore import QTimer
+    loader = page.loader
+    key = loader._norm(folder / "1_c.png")
+    with loader._lock:
+        loader._inflight[key] = 1  # FFmpeg / bộ giải mã đang đọc file này
+
+    def done():
+        with loader._lock:
+            loader._inflight.pop(key, None)
+
+    QTimer.singleShot(300, done)
+    t = time.time()
+    page.grid_trash(2)
+    assert time.time() - t >= 0.25
+    assert "1_c.png" in trashed(folder)
+
+
+def test_confirms_default_to_no(page, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    seen = []
+    monkeypatch.setattr(QMessageBox, "question",
+                        staticmethod(lambda *a, **k: seen.append(a) or QMessageBox.StandardButton.No))
+    page.grid_trash_all()
+    page.trash_scene()
+    page.empty_trash()
+    assert len(seen) == 3 and all(a[4] == QMessageBox.StandardButton.No for a in seen)
+
+
+def test_empty_trash_failure_keeps_undo(page, folder, monkeypatch):
+    from PySide6.QtCore import QFile
+    notices = []
+    page.notice.connect(lambda t, k: notices.append((t, k)))
+    page.grid_trash(2)
+    pump(0.1)
+    answer(monkeypatch, True)
+    monkeypatch.setattr(QFile, "moveToTrash", staticmethod(lambda *a: False))
+    page.empty_trash()
+    assert len(page.undo_stack) == 1 and any(k == "error" for _, k in notices)
+
+
+def test_notes_save_error_and_undo_rename(page, folder, monkeypatch):
+    from loopstation.core import culling
+    from loopstation.ui import cull_page
+    notices = []
+    page.notice.connect(lambda t, k: notices.append((t, k)))
+    page.grid_trash(0)  # 1_a có ghi chú
+    pump(0.1)
+    png(folder / "1_a.png", (1, 1, 1))  # chỗ cũ có file khác cùng tên
+    page.undo()
+    pump(0.1)
+    assert (folder / "1_a (2).png").exists()
+    assert culling.load_notes(folder) == {"1_a (2).png": "Bản đẹp nhất"}
+    assert any("1_a (2).png" in t for t, _ in notices)
+
+    def boom(*_a, **_k):
+        raise OSError("read-only")
+
+    monkeypatch.setattr(cull_page.culling, "save_notes", boom)
+    notices.clear()
+    page.jump_to(1)
+    page.grid_trash([f.name for f in page.shown_files()].index("1_a (2).png"))  # file có ghi chú
+    pump(0.1)
+    assert any("ghi chú" in t and k == "warn" for t, k in notices)
+
+
+def test_vanished_file_notice(page, folder):
+    notices = []
+    page.notice.connect(lambda t, k: notices.append(t))
+    (folder / "1_c.png").unlink()  # xoá ở ngoài app
+    page.grid_trash(2)
+    pump(0.1)
+    assert any("File không còn trong thư mục" in t for t in notices)
+    assert page.view() == "pair"
+
+
+def test_grid_tiles_follow_speed_and_sound(page):
+    page.speed_box.setCurrentIndex(page.speed_box.findData(2.0))
+    page.sound_box.setCurrentIndex(page.sound_box.findData("on"))
+    pump(0.05)
+    assert page._tiles and all(t._speed == 2.0 and t._muted is False for t in page._tiles)
