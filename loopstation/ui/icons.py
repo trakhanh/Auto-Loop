@@ -180,6 +180,13 @@ _PATHS: dict[str, str] = {
         '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>'
         '<circle cx="12" cy="12" r="3"/>'
     ),
+    # ô tên + con trỏ gõ chữ (Đổi tên hàng loạt)
+    "rename": (
+        '<rect x="2" y="7" width="15" height="10" rx="2"/>'
+        '<line x1="6" y1="12" x2="12" y2="12"/>'
+        '<line x1="20" y1="4" x2="20" y2="20"/><line x1="18" y1="4" x2="22" y2="4"/>'
+        '<line x1="18" y1="20" x2="22" y2="20"/>'
+    ),
 }
 
 # Phong cách "hai tông" riêng của KT Loop Station: nét mảnh + lớp màu nhạt tô trong các hình khép kín

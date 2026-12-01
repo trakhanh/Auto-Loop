@@ -43,6 +43,9 @@ CARDS = [
     ("frames", "image", "success", "Xuất ảnh từ video",
      "Lấy ảnh từ video: theo số ảnh, mỗi N giây, mỗi N khung hình, theo đổi cảnh.",
      "Nhiều video một lần → mỗi video một thư mục ảnh"),
+    ("rename", "rename", "warn", "Đổi tên hàng loạt",
+     "Đánh số theo cảnh hoặc từng file, xem trước tên mới",
+     "5_TakeA → 01_TakeA, không ghi đè, hoàn tác được"),
     ("open", "save", "neutral", "Mở dự án đã lưu",
      "Tiếp tục một dự án .lsproj đã làm trước đó.",
      "Hoặc mở dự án mẫu bên dưới để tập dùng"),
@@ -51,6 +54,7 @@ CARDS = [
 
 MAIN_KEYS = ("video_music", "video_only", "music_only")  # ba kiểu sản phẩm: hàng chính; còn lại là công cụ, nhẹ hơn
 BIG_TOOLS = ("download", "reframe", "cut", "frames")  # công cụ lớn: hàng riêng, thẻ to
+FILE_TOOLS = ("cull", "rename")  # công cụ cho file render (ảnh / video theo cảnh): hàng riêng, thẻ to
 
 
 class HomeCard(QPushButton):
@@ -138,12 +142,20 @@ class HomePage(QWidget):
         self.cards: dict[str, HomeCard] = {}
         n_main = n_tool = 0
         dl_row = QHBoxLayout()
+        file_row = QGridLayout()  # 4 cột đều như hàng trên: một hai thẻ vẫn cùng cỡ thẻ hàng trên, không giãn hết hàng
+        file_row.setSpacing(theme.SP['lg'])
+        for c in range(len(BIG_TOOLS)):
+            file_row.setColumnStretch(c, 1)
+        file_titles: list[str] = []
         for key, ic, color, t, d, ex in CARDS:
-            main = key in MAIN_KEYS or key in BIG_TOOLS
+            main = key in MAIN_KEYS or key in BIG_TOOLS or key in FILE_TOOLS
             card = HomeCard(ic, color, t, d, ex, compact=not main)
             card.clicked.connect(lambda _=False, kk=key: self.chosen.emit(kk))
             if key in BIG_TOOLS:  # tính năng lớn: một hàng riêng, thẻ to, dễ thấy
                 dl_row.addWidget(card)
+            elif key in FILE_TOOLS:
+                file_row.addWidget(card, 0, len(file_titles))
+                file_titles.append(t)
             elif main:
                 grid.addWidget(card, 0, n_main)
                 n_main += 1
@@ -155,6 +167,8 @@ class HomePage(QWidget):
         main_lab.setObjectName("h2")
         dl_lab = QLabel("Tải video · Cắt & đổi tỉ lệ")  # QLabel không có bạn: "&" vẽ nguyên văn
         dl_lab.setObjectName("h2")
+        file_lab = QLabel(" · ".join(file_titles))  # "Lọc hình · Đổi tên hàng loạt"
+        file_lab.setObjectName("h2")
         tool_lab = QLabel("Công cụ khác")
         tool_lab.setObjectName("h2")
 
@@ -193,6 +207,9 @@ class HomePage(QWidget):
         lay.addSpacing(theme.SP['sm'])
         lay.addWidget(dl_lab)
         lay.addLayout(dl_row)
+        lay.addSpacing(theme.SP['sm'])
+        lay.addWidget(file_lab)
+        lay.addLayout(file_row)
         lay.addSpacing(theme.SP['sm'])
         lay.addWidget(tool_lab)
         lay.addLayout(tools)

@@ -49,8 +49,12 @@ HOME_PAGE = 5  # trang "Bắt đầu" trong self.stack
 DOWNLOAD_PAGE = 6  # trang "Tải video"
 CUT_PAGE = 7  # trang "Cắt & đổi tỉ lệ" (Chia đoạn + Đổi tỉ lệ + Xuất ảnh)
 QUEUE_PAGE = 8  # trang "Hàng đợi" (các video chờ xuất lần lượt)
+RENAME_PAGE = 10  # trang "Đổi tên hàng loạt" (9 để dành cho trang Lọc hình)
 TOOL_PAGES = {DOWNLOAD_PAGE: "<b>Tải video</b> &nbsp;·&nbsp; YouTube, TikTok, Bilibili, X, Facebook, Instagram…",
-              CUT_PAGE: "<b>Cắt &amp; đổi tỉ lệ</b> &nbsp;·&nbsp; chia đoạn, đổi tỉ lệ hàng loạt, xuất ảnh"}  # không dùng dự án
+              CUT_PAGE: "<b>Cắt &amp; đổi tỉ lệ</b> &nbsp;·&nbsp; chia đoạn, đổi tỉ lệ hàng loạt, xuất ảnh",
+              RENAME_PAGE: "<b>Đổi tên hàng loạt</b> &nbsp;·&nbsp; đánh số theo cảnh hoặc từng file, xem trước tên "
+                           "mới"}  # không dùng dự án
+NO_PLAYER_PAGES = (RENAME_PAGE,)  # trang riêng không có trình phát: Space không điều khiển trình phát chính
 QUEUE_FILE = "queue.json"
 
 
@@ -258,6 +262,18 @@ class MainWindow(QMainWindow):
         self.queue_page = QueuePage()  # trang riêng, không có trình phát bên cạnh (như Cài đặt)
         self.stack.addWidget(self.queue_page)  # chỉ số QUEUE_PAGE
         self.pages = (*self.pages, self.queue_page)
+        self._cull_slot = QWidget()  # chỉ số 9: chỗ của trang Lọc hình (CULL_PAGE)
+        self.stack.addWidget(self._cull_slot)
+        from .rename_page import RenamePage
+        self.rename_page = RenamePage(self.settings)  # trang riêng, không có trình phát bên cạnh (như Cài đặt)
+        rp = QScrollArea()
+        rp.setWidget(self.rename_page)
+        rp.setWidgetResizable(True)
+        rp.setFrameShape(QFrame.Shape.NoFrame)
+        self.stack.addWidget(rp)  # chỉ số RENAME_PAGE
+        self.pages = (*self.pages, self.rename_page)
+        self.rename_page.notice.connect(lambda text, kind: self.notify(text, kind, 5000))
+        self.home.cards["rename"].new_tag.setVisible(str(self.settings.value("new/rename_seen", "")) != "1")
         self.guide = StepGuide()
         self.guide.goTo.connect(self.go_to)
         self.export_tab.emptyActionRequested.connect(self.go_to)
@@ -313,7 +329,8 @@ class MainWindow(QMainWindow):
         self.viewer.player.stateChanged.connect(
             lambda st: setattr(self.video_tab.timeline, "follow_playhead", st == "playing"))
         from .preview_player import SpaceToggle
-        self._space = SpaceToggle(self, lambda: self.viewer)  # Space = Phát / Dừng ở mọi chỗ (trừ khi đang gõ chữ)
+        # Space = Phát / Dừng ở mọi chỗ (trừ khi đang gõ chữ); trang riêng không có trình phát thì không
+        self._space = SpaceToggle(self, lambda: None if self.stack.currentIndex() in NO_PLAYER_PAGES else self.viewer)
         self.viewer.player.stateChanged.connect(self._preview_state)
         self.music_tab.mixer.previewRequested.connect(lambda *_: self.viewer.player.pause())
         self.video_tab.media_dialog_opening.connect(self._pause_media)  # hộp Chọn đoạn… có trình phát riêng
@@ -532,7 +549,7 @@ class MainWindow(QMainWindow):
 
         # Thanh bên mỗi chức năng một mục, chia ba nhóm: Làm video dài · Công cụ nhanh · Hệ thống.
         # Chỉ số trang (id trong self.nav) giữ như cũ: 0–4 Video / Nhạc / Xuất / Cài đặt / Hướng dẫn, 5 Bắt đầu,
-        # 6 Tải video, 7 Cắt, 8 Hàng đợi — thứ tự hiện trên thanh bên không cần trùng thứ tự id.
+        # 6 Tải video, 7 Cắt, 8 Hàng đợi, 9 Lọc hình, 10 Đổi tên — thứ tự hiện trên thanh bên không cần trùng thứ tự id.
         self.nav = QButtonGroup(self)
 
         def section(text: str) -> QLabel:
@@ -585,6 +602,13 @@ class MainWindow(QMainWindow):
         self.cut_tool_new = None
         if str(self.settings.value("new/cut_seen", "")) != "1":
             self.cut_tool_new = new_tag_in(self.cut_btn)
+        # (chỗ của nút Lọc hình — CULL_PAGE)
+        self.rename_btn = nav_btn("rename", "Đổi tên hàng loạt", RENAME_PAGE,
+                                  "Đổi tên nhiều file ảnh / video một lần: đánh số theo cảnh hoặc từng file, xem trước "
+                                  "tên mới, hoàn tác được")
+        self.rename_tool_new = None
+        if str(self.settings.value("new/rename_seen", "")) != "1":
+            self.rename_tool_new = new_tag_in(self.rename_btn)
         # hai công cụ mở hộp thoại (không phải trang): nút thường, không giữ trạng thái chọn
         for ic_name, text, tip, fn in (
                 ("waves", "Lọc tạp âm file…", "Lọc tạp âm cho nhiều file video: mỗi file ra bản _DeNoise cạnh "
@@ -1160,6 +1184,8 @@ class MainWindow(QMainWindow):
             self.download_tool_new.setVisible(not compact and str(self.settings.value("new/download_seen", "")) != "1")
         if getattr(self, "cut_tool_new", None) is not None:
             self.cut_tool_new.setVisible(not compact and str(self.settings.value("new/cut_seen", "")) != "1")
+        if getattr(self, "rename_tool_new", None) is not None:
+            self.rename_tool_new.setVisible(not compact and str(self.settings.value("new/rename_seen", "")) != "1")
 
     def _update_nav_badges(self, proj: Project) -> None:
         n_clips = sum(1 for c in proj.video.clips if c.enabled and (c.count > 0 if c.plays_mode == "fixed" else c.max > 0))
@@ -1212,6 +1238,8 @@ class MainWindow(QMainWindow):
             _ = self.help_page
         self.stack.setCurrentIndex(index)
         tool = index in TOOL_PAGES  # trang công cụ toàn màn hình: không dùng dự án
+        if not tool:  # ẩn tiêu đề trước khi hiện lại thanh dự án: không lúc nào hiện cả hai (cửa sổ hẹp bị nới rộng ra)
+            self.page_title.setVisible(False)
         for wd in self._project_header:
             wd.setVisible(not tool)
         self.page_title.setVisible(tool)
@@ -1224,6 +1252,9 @@ class MainWindow(QMainWindow):
             self._cut_seen()
             self.cut_page.shown()
             self._reframe_seen()
+        elif index == RENAME_PAGE:
+            self._rename_seen()
+            self.rename_page.shown()
         if btn is not None:
             btn.setChecked(True)
             self.nav_pill.move_to(btn, animate=False)
@@ -1255,6 +1286,8 @@ class MainWindow(QMainWindow):
         elif key in ("cut", "reframe", "frames"):
             self.go_to(CUT_PAGE)
             self.cut_page.set_tab({"cut": "split", "reframe": "reframe", "frames": "frames"}[key])
+        elif key == "rename":
+            self.go_to(RENAME_PAGE)
         elif key == "open":
             self.open_project()
 
@@ -2717,6 +2750,13 @@ class MainWindow(QMainWindow):
             for key in ("cut", "frames"):
                 self.home.cards[key].new_tag.hide()
 
+    def _rename_seen(self) -> None:
+        if str(self.settings.value("new/rename_seen", "")) != "1":
+            self.settings.setValue("new/rename_seen", "1")
+            if self.rename_tool_new is not None:
+                self.rename_tool_new.hide()
+            self.home.cards["rename"].new_tag.hide()
+
     def _reframe_seen(self) -> None:
         """Thẻ Đổi tỉ lệ vừa hiện (từ thẻ trang chủ hoặc bấm thẻ trên trang Cắt): tắt chữ MỚI của thẻ trang chủ."""
         if self.stack.currentIndex() != CUT_PAGE or self.cut_page.tab() != "reframe":
@@ -3063,7 +3103,7 @@ class MainWindow(QMainWindow):
     def _help_action(self, act: str) -> None:
         """Nút “Mở …” trong trang Hướng dẫn → đi tới đúng chỗ."""
         pages = {"home": HOME_PAGE, "video": 0, "music": 1, "export": 2, "settings": 3, "download": DOWNLOAD_PAGE,
-                 "cut": CUT_PAGE, "queue": QUEUE_PAGE}
+                 "cut": CUT_PAGE, "queue": QUEUE_PAGE, "rename": RENAME_PAGE}
         if act in pages:
             if act == "video" and self.mode == "music_only":
                 self.set_mode("video_music")
@@ -3635,6 +3675,7 @@ class MainWindow(QMainWindow):
         self._save_queue()
         self.download_page.save()  # Windows tắt máy giữa lúc tải: cờ download/was_running được giữ để lần sau hỏi
         self.cut_page.save()
+        self.rename_page.save()
         if self._initial_loaded:
             try:
                 self.collect_project().save(str(ffmpeg_tools.data_dir() / AUTOSAVE))
