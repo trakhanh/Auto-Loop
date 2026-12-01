@@ -17,14 +17,18 @@ COLOR_TAGS = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace",
 SAMPLE_RATE = 48000
 
 
+CROP_POS = {"crop": 0.5, "crop_l": 0.0, "crop_r": 1.0}  # cắt cho đầy khung: giữ phần nào của hình
+
+
 def fit_chain(fit: str, w: int, h: int, p: str = "") -> str:
     """Đưa khung hình về w×h. `p`: tiền tố nhãn để dùng nhiều lần trong một filtergraph."""
     sc = "flags=lanczos"
     if fit == "stretch":
         return f"scale={w}:{h}:{sc},setsar=1"
-    if fit == "crop":
+    if fit.startswith("crop"):  # crop = giữ phần giữa · crop_l = giữ trái / trên · crop_r = giữ phải / dưới
+        k = CROP_POS.get(fit, 0.5)
         return (f"scale={w}:{h}:force_original_aspect_ratio=increase:{sc},"
-                f"crop={w}:{h},setsar=1")
+                f"crop={w}:{h}:(iw-ow)*{k:g}:(ih-oh)*{k:g},setsar=1")
     if fit == "blur":
         # làm mờ ở độ phân giải 1/8 rồi phóng lại: nhanh hơn rất nhiều so với mờ ở khung gốc
         sw, sh = max(2, w // 8 // 2 * 2), max(2, h // 8 // 2 * 2)

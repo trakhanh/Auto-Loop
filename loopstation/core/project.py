@@ -57,7 +57,7 @@ class VideoSettings:
     reshuffle_each_round: bool = True
     exact_end: bool = True
     fade_out: float = 3.0
-    fit: str = "letterbox"  # letterbox | blur | crop | stretch
+    fit: str = "letterbox"  # letterbox | blur | crop (giữa) | crop_l (trái / trên) | crop_r (phải / dưới) | stretch
     image_duration: float = 8.0  # mỗi ảnh tĩnh hiển thị bao nhiêu giây (một lần phát)
     source_audio: str = "mix"  # off | only | mix — mặc định giữ tiếng gốc clip (trộn với nhạc nếu có)
     source_volume: int = 100

@@ -276,7 +276,10 @@ Nhân bản dòng, Xen kẽ clip nền…, Tạo bản lặp xuôi–ngược…
 <li>Làm sai? <span class="k">Ctrl+Z</span> để quay lại.</li>
 </ul>
 <h2>Thẻ Khung &amp; Tiếng</h2>""" + examples([
-    ("Clip khác tỉ lệ", "<b>Viền đen</b> (giữ nguyên tỉ lệ) · <b>Nền mờ</b> (đẹp cho clip dọc) · <b>Cắt</b> cho đầy khung · <b>Kéo giãn</b>"),
+    ("Clip khác tỉ lệ", "<b>Viền đen</b> (giữ nguyên tỉ lệ) · <b>Nền mờ</b> (đẹp cho clip dọc) · <b>Cắt</b> cho đầy khung · <b>Kéo giãn</b>. "
+     "Chọn Cắt thì có thêm ô <b>Khi cắt, giữ</b>: phần giữa / bên trái (phía trên) / bên phải (phía dưới). "
+     "Khung xuất khác tỉ lệ clip (vd Vuông 1:1 hay Dọc 9:16 với clip ngang) mà đang Viền đen: trang Video hiện dải "
+     "gợi ý có <b>ảnh xem trước từng cách</b> — bấm ảnh để chọn."),
     ("Ảnh tĩnh", "mỗi ảnh hiện bao nhiêu giây một lần phát (mặc định 8 giây)"),
     ("Mờ dần cuối video", "hình và tiếng nhỏ dần ở cuối (mặc định 3 giây)"),
     ("Tiếng gốc clip", "<b>Giữ, trộn với nhạc</b> (mặc định) · <b>Chỉ tiếng gốc, không dùng nhạc</b> · <b>Tắt</b>"),

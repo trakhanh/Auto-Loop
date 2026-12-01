@@ -1647,6 +1647,11 @@ class MainWindow(QMainWindow):
                 row[3] = True  # số lần phát ngẫu nhiên / theo thời lượng
         self.export_tab.set_fps_mix([(n, f, "—" if other else f"×{cnt}") for n, f, cnt, other in rows.values()],
                                     float(tl.fps), round(float(timeline.snap_fps(m.fps)), 3) if m else 0.0)
+        shapes: dict[str, tuple] = {}  # clip / ảnh khác tỉ lệ khung xuất → gợi ý Nền mờ / Cắt (kèm ảnh xem trước)
+        for k, inf in sorted(tl.clip_infos.items()):
+            if k >= 0 and inf.ok and inf.width and inf.height:
+                shapes.setdefault(os.path.normcase(inf.path), (inf.path, inf.width, inf.height, inf.duration))
+        self.video_tab.set_aspect_hint(tl.width, tl.height, list(shapes.values()))
         self._schedule_size(proj, tl)
 
     # ---------- dự đoán dung lượng ----------

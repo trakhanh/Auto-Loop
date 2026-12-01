@@ -36,6 +36,7 @@ FILL = [("repeat_sequence", "Lặp lại cả chuỗi (V1→Vn, V1→Vn…)"),
         ("stretch_marked", "Tăng số lần phát của clip tick 'Tự giãn'")]
 FIT = [("letterbox", "Viền đen (giữ nguyên tỉ lệ)"), ("blur", "Nền mờ (đẹp cho clip dọc/khác tỉ lệ)"),
        ("crop", "Cắt cho đầy khung hình"), ("stretch", "Kéo giãn đầy khung")]
+CROP_KEEP = [("crop", "Phần giữa"), ("crop_l", "Bên trái / phía trên"), ("crop_r", "Bên phải / phía dưới")]
 SOURCE = [("mix", "Giữ tiếng gốc clip, trộn với nhạc (mặc định)"), ("only", "Chỉ tiếng gốc clip — không dùng nhạc"),
           ("off", "Tắt tiếng gốc clip")]
 DENOISE = [("off", "Tắt"), ("light", "Nhẹ — bớt ù, gió"), ("medium", "Vừa — giống mẫu Premiere"),
@@ -611,6 +612,10 @@ class VideoTab(QWidget):
         self._shuffle_order: list[int] = []
         lv.addWidget(self.shuffle_bar)
         lv.addWidget(self._build_seam_bar())
+        from .aspect_hint import AspectHintBar
+        self.aspect_bar = AspectHintBar()
+        self.aspect_bar.picked.connect(self._apply_fit_choice)
+        lv.addWidget(self.aspect_bar)
         self.list.setMinimumHeight(210)
         lv.addWidget(self.list, 1)
         lv.addWidget(quick_bar)
@@ -699,6 +704,9 @@ class VideoTab(QWidget):
 
         # 4. Hình ảnh & Khung hình
         self.fit = combo(FIT)
+        self.crop_keep = combo(CROP_KEEP)
+        self.crop_keep.setToolTip("Cắt cho đầy khung: clip rộng hơn khung thì bỏ bớt hai bên (giữ trái / giữa / phải), "
+                                  "clip cao hơn khung thì bỏ bớt trên dưới (giữ trên / giữa / dưới)")
         self.fade_out = QDoubleSpinBox()
         self.fade_out.setRange(0, 60)
         self.fade_out.setSingleStep(0.5)
@@ -714,6 +722,8 @@ class VideoTab(QWidget):
         f_img = QFormLayout(g_img)
         f_img.setVerticalSpacing(8)
         f_img.addRow("Clip khác tỉ lệ", self.fit)
+        f_img.addRow("Khi cắt, giữ", self.crop_keep)
+        self._f_img = f_img
         f_img.addRow("Mỗi ảnh tĩnh hiện", self.image_dur)
         f_img.addRow("Mờ dần cuối video", self.fade_out)
 
@@ -838,8 +848,10 @@ class VideoTab(QWidget):
         lay.addWidget(split, 1)
 
         self.source.currentIndexChanged.connect(self._on_source_changed)  # trước _emit: collect() thấy ngay
-        for wdg in (self.order, self.length_mode, self.fill, self.fit, self.source, self.denoise):
+        for wdg in (self.order, self.length_mode, self.fill, self.fit, self.crop_keep, self.source, self.denoise):
             wdg.currentIndexChanged.connect(self._emit)
+        self.fit.currentIndexChanged.connect(self._sync_crop_row)
+        self._sync_crop_row()
         for wdg in (self.seed,):
             wdg.valueChanged.connect(self._emit)
         self.fade_out.valueChanged.connect(self._emit)
@@ -907,7 +919,9 @@ class VideoTab(QWidget):
         self.exact_end.setChecked(vs.exact_end)
         self.fade_out.setValue(vs.fade_out)
         self.image_dur.setValue(vs.image_duration)
-        set_combo(self.fit, vs.fit)
+        set_combo(self.fit, "crop" if vs.fit.startswith("crop") else vs.fit)
+        set_combo(self.crop_keep, vs.fit if vs.fit.startswith("crop") else "crop")
+        self._sync_crop_row()
         set_combo(self.source, vs.source_audio)
         set_combo(self.denoise, vs.denoise)
         self._source_volume, self._music_volume = vs.source_volume, vs.music_volume
@@ -937,6 +951,8 @@ class VideoTab(QWidget):
         vs.exact_end = self.exact_end.isChecked()
         vs.fade_out = self.fade_out.value()
         vs.fit = self.fit.currentData()
+        if vs.fit == "crop":
+            vs.fit = self.crop_keep.currentData() or "crop"
         vs.image_duration = self.image_dur.value()
         vs.source_audio = self.source.currentData()
         vs.denoise = self.denoise.currentData() or "off"
@@ -1274,6 +1290,36 @@ class VideoTab(QWidget):
             hi = c.max * d - max(0, c.max - 1) * x
             it.setText(COL_DUR, f"{w.fmt_dur(lo)}–{w.fmt_dur(hi)}")
         it.setForeground(COL_DUR, theme.qcolor("text_disabled") if skipped else theme.qcolor("text"))
+
+    # ---------- clip khác tỉ lệ khung xuất: cách lấp khung ----------
+    def _sync_crop_row(self, *_) -> None:
+        if hasattr(self, "_f_img"):
+            self._f_img.setRowVisible(self.crop_keep, self.fit.currentData() == "crop")
+
+    def set_aspect_hint(self, out_w: int, out_h: int, clips: list[tuple[str, int, int, float]]) -> None:
+        """Khung xuất và các clip đang dùng (cửa sổ chính gọi sau mỗi lần tính lại dòng thời gian)."""
+        self.aspect_bar.update_hint(out_w, out_h, clips, self.collect_fit())
+
+    def collect_fit(self) -> str:
+        fit = self.fit.currentData() or "letterbox"
+        return (self.crop_keep.currentData() or "crop") if fit == "crop" else fit
+
+    def _apply_fit_choice(self, value: str) -> None:
+        """Người dùng chọn một ô xem trước ở dải gợi ý: đổi 'Clip khác tỉ lệ' (và phần giữ lại khi cắt)."""
+        self.fit.blockSignals(True)
+        set_combo(self.fit, "crop" if value.startswith("crop") else value)
+        self.fit.blockSignals(False)
+        if value.startswith("crop"):
+            self.crop_keep.blockSignals(True)
+            set_combo(self.crop_keep, value)
+            self.crop_keep.blockSignals(False)
+        self._sync_crop_row()
+        label = dict(FIT).get("crop" if value.startswith("crop") else value, value)
+        if value.startswith("crop"):
+            label += " — giữ " + dict(CROP_KEEP)[value].lower()
+        self.status.setText(f"Clip khác tỉ lệ: {label}. Đổi lại ở thẻ Khung & Tiếng.")
+        self.notify.emit(f"Đã đổi cách lấp khung: {label}", "ok")
+        self._emit()
 
     # ---------- chỗ nối khi lặp: đo, đánh dấu, đề xuất ----------
     def _build_seam_bar(self) -> QFrame:

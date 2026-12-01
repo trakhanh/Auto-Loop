@@ -505,6 +505,10 @@ QPushButton#pill:checked, QPushButton#pill[active="true"], QPushButton[size="sm"
                    border-color: {rgba(t['accent'], 0.55)}; color: {t['text']}; }}
 QPushButton#pill:disabled, QPushButton[size="sm"]:disabled {{ color: {t['text_disabled']}; background: {t['panel']};
                    border-color: {t['line_subtle']}; }}
+QToolButton#aspectTile {{ background: {t['field']}; border: 1px solid {t['line']}; border-radius: {R['md']}px;
+                   padding: 6px 6px 4px 6px; color: {t['text_2']}; font-size: {f['small']}; font-weight: 600; }}
+QToolButton#aspectTile:hover {{ border-color: {rgba(t['accent'], 0.75)}; background: {t['raised']}; color: {t['text']}; }}
+QToolButton#aspectTile:pressed {{ background: {rgba(t['accent'], 0.22)}; }}
 
 /* nhóm chọn một trong nhiều (kiểu cũ: ba nút dính nhau) */
 QPushButton#segL, QPushButton#segM, QPushButton#segR {{ background: {t['field']}; border: 1px solid {t['line']};

@@ -136,11 +136,11 @@ def build(project: Project) -> Timeline:
     elif lower:
         tl.notes.append(f"Clip {' / '.join(lower)} fps được lặp khung lên {out} fps — không mất khung nào, "
                        f"clip {out} fps giữ nguyên.")
-    portrait = tl.height > tl.width
-    if vs.fit == "letterbox" and any((inf.height > inf.width) != portrait and inf.width != inf.height
+    out_r = tl.width / tl.height if tl.height else 1.0
+    if vs.fit == "letterbox" and any(inf.width and inf.height and abs(math.log(inf.width / inf.height / out_r)) > 0.08
                                      for inf in tl.clip_infos.values()):
-        tl.warnings.append("Có clip khác hướng khung (ngang/dọc) — nên chọn 'Nền mờ' hoặc "
-                           "'Cắt cho đầy khung' thay cho viền đen.")
+        tl.warnings.append("Có clip khác tỉ lệ khung xuất (vd clip ngang trong khung vuông / dọc) — sẽ có viền đen; nên "
+                           "chọn 'Nền mờ' hoặc 'Cắt cho đầy khung' (trang Video có ảnh xem trước từng cách).")
     if videos and min(tl.width, tl.height) > 1.5 * max(min(i.width, i.height) for i in videos):
         tl.warnings.append(f"Đang phóng to clip lên {tl.width}×{tl.height} — hình không nét hơn, nhưng "
                            "YouTube cấp chất lượng nén tốt hơn cho video 2K/4K.")
