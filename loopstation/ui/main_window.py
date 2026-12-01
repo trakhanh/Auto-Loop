@@ -46,9 +46,9 @@ AUTOSAVE_DELAY_MS = 3000
 SESSION_FLAG = "phien-dang-mo.txt"  # còn file này lúc mở app = lần trước app không đóng đúng cách
 HOME_PAGE = 5  # trang "Bắt đầu" trong self.stack
 DOWNLOAD_PAGE = 6  # trang "Tải video"
-CUT_PAGE = 7  # trang "Cắt video" (Chia đoạn + Xuất ảnh)
+CUT_PAGE = 7  # trang "Cắt & đổi tỉ lệ" (Chia đoạn + Đổi tỉ lệ + Xuất ảnh)
 TOOL_PAGES = {DOWNLOAD_PAGE: "<b>Tải video</b> &nbsp;·&nbsp; YouTube, TikTok, Bilibili, X, Facebook, Instagram…",
-              CUT_PAGE: "<b>Cắt video</b> &nbsp;·&nbsp; chia thành nhiều đoạn, xuất ảnh"}  # trang không dùng dự án
+              CUT_PAGE: "<b>Cắt &amp; đổi tỉ lệ</b> &nbsp;·&nbsp; chia đoạn, đổi tỉ lệ hàng loạt, xuất ảnh"}  # không dùng dự án
 QUEUE_FILE = "queue.json"
 
 
@@ -247,7 +247,7 @@ class MainWindow(QMainWindow):
         self.cut_page.counterChanged.connect(self._cut_counter)
         self.cut_page.notice.connect(lambda text, kind: self.notify(text, kind, 5000))
         cut_new = str(self.settings.value("new/cut_seen", "")) != "1"
-        for key in ("cut", "frames"):
+        for key in ("cut", "reframe", "frames"):
             self.home.cards[key].new_tag.setVisible(cut_new)
         self.guide = StepGuide()
         self.guide.goTo.connect(self.go_to)
@@ -541,13 +541,14 @@ class MainWindow(QMainWindow):
             inner.addStretch(1)
             self.download_tool_new = _new_tag()
             inner.addWidget(self.download_tool_new, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.cut_btn = QPushButton("  Cắt video")
+        self.cut_btn = QPushButton("  Cắt && đổi tỉ lệ")
         self.cut_btn.setObjectName("nav")
         self.cut_btn.setIcon(icons.icon("scissors", 16))
         self.cut_btn.setIconSize(QSize(16, 16))
         self.cut_btn.setCheckable(True)
-        self.cut_btn.setToolTip("Chia video thành nhiều đoạn ngắn để up hàng loạt · xuất ảnh từ video")
-        self._side_buttons.append((self.cut_btn, "scissors", "Cắt video"))
+        self.cut_btn.setToolTip("Chia video thành nhiều đoạn ngắn để up hàng loạt · đổi tỉ lệ hàng loạt · xuất ảnh "
+                                "từ video")
+        self._side_buttons.append((self.cut_btn, "scissors", "Cắt && đổi tỉ lệ"))
         self.nav.addButton(self.cut_btn, CUT_PAGE)
         sv.addWidget(self.cut_btn)
         self.cut_tool_new = None
@@ -1168,9 +1169,9 @@ class MainWindow(QMainWindow):
             self.open_denoise()
         elif key == "download":
             self.go_to(DOWNLOAD_PAGE)
-        elif key in ("cut", "frames"):
+        elif key in ("cut", "reframe", "frames"):
             self.go_to(CUT_PAGE)
-            self.cut_page.set_tab("split" if key == "cut" else "frames")
+            self.cut_page.set_tab({"cut": "split", "reframe": "reframe", "frames": "frames"}[key])
         elif key == "open":
             self.open_project()
 
@@ -2605,13 +2606,13 @@ class MainWindow(QMainWindow):
             self.settings.setValue("new/cut_seen", "1")
             if self.cut_tool_new is not None:
                 self.cut_tool_new.hide()
-            for key in ("cut", "frames"):
+            for key in ("cut", "reframe", "frames"):
                 self.home.cards[key].new_tag.hide()
 
     def _cut_counter(self, text: str) -> None:
-        label = f"Cắt video ({text})" if text else "Cắt video"
+        label = f"Cắt && đổi tỉ lệ ({text})" if text else "Cắt && đổi tỉ lệ"
         self._side_buttons = [(b, ic, label if b is self.cut_btn else t) for b, ic, t in self._side_buttons]
-        self.cut_btn.setToolTip(label)
+        self.cut_btn.setToolTip(label.replace("&&", "&"))
         if not self._compact:
             self.cut_btn.setText(f"  {label}")
 

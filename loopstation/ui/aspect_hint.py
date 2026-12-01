@@ -80,9 +80,10 @@ class AspectTiles(QWidget):
     bấm ô khác → `picked`."""
     picked = Signal(str)
 
-    def __init__(self, tile_h: int = TILE_H, parent=None):
+    def __init__(self, tile_h: int = TILE_H, parent=None, note: str = " (đổi lại được ở thẻ Khung & Tiếng)"):
         super().__init__(parent)
         self.tile_h = tile_h
+        self.note = note  # câu thêm cuối chú thích từng ô (trang Cắt & đổi tỉ lệ: không có)
         self._gen = 0
         self._sig = None
         self._current = ""
@@ -127,8 +128,7 @@ class AspectTiles(QWidget):
             b.setIconSize(QSize(pw, ph))
             b.setMinimumSize(pw + 16, ph + 34)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.setToolTip(f"{label}: xem trước khung xuất {out_w}×{out_h}. Bấm để dùng cách này "
-                         "(đổi lại được ở thẻ Khung & Tiếng).")
+            b.setToolTip(f"{label}: xem trước khung xuất {out_w}×{out_h}. Bấm để dùng cách này{self.note}.")
             b.clicked.connect(lambda _=False, v=value: self._click(v))
             self.row.addWidget(b)
             self._tiles[value] = b

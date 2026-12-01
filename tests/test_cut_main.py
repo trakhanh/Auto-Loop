@@ -63,7 +63,8 @@ def test_sidebar_button_under_download(win):
     pump()
     assert win.stack.currentIndex() == mw.CUT_PAGE
     assert not win.timeline_wrap.isVisible() and not win.guide.isVisible()
-    assert win.page_title.isVisible() and "Cắt video" in win.page_title.text()
+    assert win.page_title.isVisible() and "Cắt &amp; đổi tỉ lệ" in win.page_title.text()
+    assert win.cut_btn.text().strip() == "Cắt && đổi tỉ lệ"
     assert not win.name_edit.isVisible()
     assert win.settings.value("new/cut_seen") == "1" and win.cut_tool_new.isHidden()
     win.go_to(6)
@@ -81,14 +82,21 @@ def test_home_cards_open_right_tab(win):
     win._home_choice("cut")
     pump()
     assert win.cut_page.tab() == "split"
+    assert not win.home.cards["reframe"].property("compact")
+    win._home_choice("reframe")
+    pump()
+    assert win.stack.currentIndex() == mw.CUT_PAGE and win.cut_page.tab() == "reframe"
+    win.cut_page.set_tab("split")
     win.go_to(0)
 
 
 def test_counter_label(win):
     win.cut_page.counterChanged.emit("2/3")
-    assert "Cắt video (2/3)" in win.cut_btn.text()
+    assert "Cắt && đổi tỉ lệ (2/3)" in win.cut_btn.text()
+    assert win.cut_btn.toolTip() == "Cắt & đổi tỉ lệ (2/3)"
     win.cut_page.counterChanged.emit("")
-    assert win.cut_btn.text().strip() == "Cắt video"
+    assert win.cut_btn.text().strip() == "Cắt && đổi tỉ lệ"
+    assert ("  Cắt && đổi tỉ lệ" in [f"  {t}" for b, _i, t in win._side_buttons if b is win.cut_btn])
 
 
 def test_busy_holds_power(win, monkeypatch):

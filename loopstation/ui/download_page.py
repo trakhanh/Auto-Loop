@@ -144,6 +144,12 @@ class Segmented(QWidget):
     def findData(self, value) -> int:  # noqa: N802
         return self._data.index(value) if value in self._data else -1
 
+    def count(self) -> int:
+        return len(self._data)
+
+    def itemData(self, i: int):  # noqa: N802
+        return self._data[i] if 0 <= i < len(self._data) else None
+
     def currentIndex(self) -> int:  # noqa: N802
         return self._group.checkedId()
 

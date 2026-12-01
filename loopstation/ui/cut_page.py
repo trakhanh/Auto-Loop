@@ -1,14 +1,18 @@
-"""Trang "Cắt video": thẻ Chia đoạn (cắt video dài thành nhiều đoạn ngắn để up hàng loạt) + thẻ Xuất ảnh.
+"""Trang "Cắt & đổi tỉ lệ": thẻ Chia đoạn (cắt video dài thành nhiều đoạn ngắn để up hàng loạt), thẻ Đổi tỉ lệ
+(nhiều video → mỗi video một bản 1:1 / 9:16 / 4:5 / 16:9) + thẻ Xuất ảnh. Ba thẻ dùng chung một danh sách video.
 
-Xem docs/superpowers/specs/2026-11-20-chia-video-xuat-khung-design.md. Lõi ở core/cutter.py. File ra chỉ nằm trong
+Xem docs/superpowers/specs/2026-11-20-chia-video-xuat-khung-design.md và
+docs/superpowers/specs/2026-12-01-lam-lai-trai-nghiem-doi-ti-le-design.md. Lõi ở core/cutter.py. File ra chỉ nằm trong
 thư mục lưu — không đưa vào bảng clip / playlist / dự án. Bố cục giống trang Tải video: trái = danh sách video +
 nhật ký, phải = thẻ cài đặt, dưới = nút Bắt đầu / Dừng."""
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
-from dataclasses import fields
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import fields, replace
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QPropertyAnimation, QSettings, Qt, QTimer, Signal
@@ -19,13 +23,19 @@ from PySide6.QtWidgets import (
 )
 
 from ..core import cutter, ffmpeg_tools, hwdec, probe
-from ..core.cutter import FrameSettings, SplitSettings
+from ..core.cutter import FrameSettings, ReframeSettings, SplitSettings
 from . import icons, theme
 from . import widgets as w
+from .aspect_hint import AspectTiles, differs
 from .download_page import PROG_ROLE, ProgressDelegate, Segmented, default_folder
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
-TABS = (("split", "Chia đoạn"), ("frames", "Xuất ảnh"))
+TABS = (("split", "Chia đoạn"), ("reframe", "Đổi tỉ lệ"), ("frames", "Xuất ảnh"))
+TAB_TIPS = {"split": "Cắt video dài thành nhiều đoạn ngắn", "reframe": "Mỗi video ra đúng một bản ở tỉ lệ mới",
+            "frames": "Lấy ảnh từ video"}
+# thẻ → (khoá QSettings thư mục lưu, thư mục con mặc định trong <Videos>\KT Loop Station)
+FOLDER_KEYS = {"split": ("cut/folder", "Chia video"), "reframe": ("cut/reframe_folder", "Đổi tỉ lệ"),
+               "frames": ("cut/frames_folder", "Xuất ảnh")}
 SPLIT_LABELS = {
     "parts": ("Chia thành số phần", "Chia đều video thành N đoạn bằng nhau"),
     "fixed": ("Mỗi đoạn dài", "Mỗi đoạn dài đúng bấy nhiêu; đoạn cuối dư ngắn hơn vẫn giữ (bỏ nếu dưới 1 giây)"),
@@ -41,17 +51,25 @@ FRAME_LABELS = {
                                       "(đổi cảnh). Số nhỏ = nhiều ảnh. Ảnh đầu tiên luôn có."),
 }
 ASPECT_LABELS = (("keep", "Giữ nguyên"), ("9:16", "9:16"), ("16:9", "16:9"), ("1:1", "1:1"), ("4:5", "4:5"))
-FIT_LABELS = (("blur", "Nền mờ"), ("black", "Viền đen"), ("crop", "Cắt"))
+ASPECT_TIPS = {"keep": "Giữ nguyên khung hình gốc", "9:16": "Dọc — TikTok, Shorts, Reels", "16:9": "Ngang — YouTube",
+               "1:1": "Vuông", "4:5": "Dọc 4:5 — Facebook, Instagram"}
+REFRAME_SIZE_LABELS = (("1080", "1080"), ("720", "720"), ("source", "Theo video gốc"))
+REFRAME_SIZE_TIPS = {"1080": "Cạnh ngắn của khung ra = 1080: 1080×1080, 1080×1920, 1080×1350, 1920×1080 — 500 file ra "
+                             "đều cỡ, đúng chuẩn TikTok / Reels",
+                     "720": "Cạnh ngắn = 720: 720×720, 720×1280, 720×900, 1280×720 — file nhẹ hơn",
+                     "source": "Theo cạnh của video gốc (không phóng to quá video gốc) — mỗi file ra một cỡ"}
+FIT_NAMES = {"letterbox": "Viền đen", "blur": "Nền mờ", "crop": "Cắt · giữa", "crop_l": "Cắt · giữ trái/trên",
+             "crop_r": "Cắt · giữ phải/dưới"}
 EXACT_LABELS = ((True, "Chính xác"), (False, "Nhanh"))
 EXACT_TIPS = {True: "Cắt đúng từng giây, xử lý lại hình (card đồ hoạ nếu có). Đổi được tỉ lệ khung.",
               False: "Chép nguyên, không xử lý lại hình — gần như tức thì, giữ nguyên chất lượng, nhưng mỗi đoạn có "
                      "thể lệch 1–2 giây (cắt ở khung khoá gần nhất). Không đổi được tỉ lệ khung."}
-FIT_TIPS = {"blur": "Hình gốc nằm giữa, phần trống là chính hình đó phóng to làm mờ (hợp TikTok / Shorts)",
-            "black": "Hình gốc nằm giữa, phần trống là viền đen", "crop": "Cắt bớt hai bên để lấp đầy khung"}
 FMT_LABELS = (("jpg", "JPG"), ("png", "PNG"))
 STATUS_TONE = {"wait": "text_muted", "run": "accent_text", "done": "success_text", "warn": "warn_text",
                "error": "danger_text", "stopped": "warn_text"}
 LOG_MAX = 500
+TILE_H_REFRAME = 64  # ô xem trước Lấp khung (thẻ Đổi tỉ lệ)
+TILE_H_SPLIT = 56  # ô xem trước "Khi đổi tỉ lệ" (thẻ Chia đoạn)
 MIN_FREE = 500 * 1024 * 1024  # dưới 500 MB trống: dừng trước video tiếp
 
 
@@ -90,6 +108,26 @@ def _save(settings: QSettings, prefix: str, obj) -> None:
         settings.setValue(f"{prefix}/{f.name}", getattr(obj, f.name))
 
 
+def saved_entries(raw: str) -> list[tuple[str, str | None]]:
+    """QSettings cut/files → [(đường dẫn, thư mục gốc | None)]. Bản mới `[[đường dẫn, gốc], …]`, bản cũ
+    `[đường dẫn, …]`. File không còn thì bỏ."""
+    try:
+        saved = json.loads(raw or "[]")
+    except ValueError:
+        return []
+    out: list[tuple[str, str | None]] = []
+    for x in saved if isinstance(saved, list) else []:
+        if isinstance(x, str):
+            p, root = x, None
+        elif isinstance(x, list) and x and isinstance(x[0], str):
+            p, root = x[0], (x[1] if len(x) > 1 else None)
+        else:
+            continue
+        if p and Path(p).is_file():
+            out.append((p, root if isinstance(root, str) and root else None))
+    return out
+
+
 def card_decode_enabled(settings: QSettings) -> bool:
     """Ô Cài đặt "Dùng card đồ hoạ giải mã khi cắt video" (mặc định bật, nhớ theo từng người dùng Windows)."""
     return str(settings.value("pref/cut_hwdec", True)).lower() in ("true", "1")
@@ -111,13 +149,27 @@ class CutPage(QWidget):
         self.settings = settings
         self.split = _load(settings, "cut/split", SplitSettings())
         self.frames = _load(settings, "cut/frames", FrameSettings())
+        self.reframe = _load(settings, "cut/reframe", ReframeSettings())
         if self.split.mode not in cutter.SPLIT_MODES:
             self.split.mode = "fixed"
         if self.frames.mode not in cutter.FRAME_MODES:
             self.frames.mode = "count"
+        self.split.fit = cutter.normalize_fit(self.split.fit)  # bản cũ lưu "black" → "letterbox"
+        self.reframe.fit = cutter.normalize_fit(self.reframe.fit)
+        if self.reframe.aspect not in cutter.REFRAME_ASPECTS:
+            self.reframe.aspect = "1:1"
+        if self.reframe.size not in cutter.REFRAME_SIZES:
+            self.reframe.size = "1080"
         self.infos: dict[str, probe.MediaInfo] = {}
-        self.status: dict[str, dict[str, str]] = {"split": {}, "frames": {}}
-        self.status_text: dict[str, dict[str, str]] = {"split": {}, "frames": {}}
+        self.roots: dict[str, str | None] = {}  # video → thư mục đã thêm chứa nó (None = thêm file lẻ)
+        self._items: dict[str, QTreeWidgetItem] = {}  # video → dòng (tra nhanh khi danh sách 500 dòng)
+        self._probing = 0  # số video đang đọc thông tin ở luồng nền
+        self._refresh_timer = QTimer(self)  # gom nhiều lần làm mới khi đọc thông tin 500 video
+        self._refresh_timer.setSingleShot(True)
+        self._refresh_timer.setInterval(120)
+        self._refresh_timer.timeout.connect(self._refresh)
+        self.status: dict[str, dict[str, str]] = {k: {} for k, _ in TABS}
+        self.status_text: dict[str, dict[str, str]] = {k: {} for k, _ in TABS}
         self._stopped: dict[tuple[str, str], tuple[Path, str, list[Path]]] = {}
         self._encoder = "libx264"
         self._busy = False
@@ -140,11 +192,7 @@ class CutPage(QWidget):
         self._loading = False
         tab = str(settings.value("cut/tab", "split") or "split")
         self.set_tab(tab if tab in dict(TABS) else "split")
-        try:
-            saved = json.loads(str(settings.value("cut/files", "[]") or "[]"))
-        except ValueError:
-            saved = []
-        self.add_files([p for p in saved if isinstance(p, str) and Path(p).is_file()])
+        self._add_entries(saved_entries(str(settings.value("cut/files", "[]") or "[]")))
         self.setAcceptDrops(True)
         self._refresh()
 
@@ -152,9 +200,8 @@ class CutPage(QWidget):
     def _build(self) -> None:
         lay = QVBoxLayout(self)
         theme.page_layout(lay)
-        self.tabs = Segmented(TABS, "split", {"split": "Cắt video dài thành nhiều đoạn ngắn",
-                                              "frames": "Lấy ảnh từ video"})
-        self.tabs.setMaximumWidth(theme.px(360))
+        self.tabs = Segmented(TABS, "split", TAB_TIPS)
+        self.tabs.setMaximumWidth(theme.px(480))
         self.tabs.currentIndexChanged.connect(lambda _i: self.set_tab(self.tabs.currentData()))
         lay.addWidget(self.tabs)
 
@@ -174,9 +221,15 @@ class CutPage(QWidget):
         self.add_dir_btn.setIcon(icons.icon("folder", 15))
         self.add_dir_btn.setToolTip("Thêm mọi video trong một thư mục")
         self.add_dir_btn.clicked.connect(self._pick_dir)
+        self.recursive_chk = QCheckBox("Cả thư mục con")
+        self.recursive_chk.setToolTip("Thêm thư mục (bấm nút hay kéo thả) thì thêm cả video trong các thư mục con. "
+                                      "Thẻ Đổi tỉ lệ giữ nguyên cây thư mục con ở thư mục lưu")
+        self.recursive_chk.setChecked(str(self.settings.value("cut/recursive", False)).lower() in ("true", "1"))
+        self.recursive_chk.toggled.connect(lambda on: self.settings.setValue("cut/recursive", on))
         self.list_label = w.muted("")
         tools.addWidget(self.add_btn)
         tools.addWidget(self.add_dir_btn)
+        tools.addWidget(self.recursive_chk)
         tools.addWidget(self.list_label, 1)
         left.addLayout(tools)
 
@@ -186,7 +239,9 @@ class CutPage(QWidget):
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._menu)
+        self.tree.setUniformRowHeights(True)  # danh sách 500 dòng: không đo từng dòng
         self.tree.itemChanged.connect(lambda *_: self._loading or self._refresh())
+        self.tree.itemSelectionChanged.connect(self._update_preview)
         self.tree.setItemDelegateForColumn(3, ProgressDelegate(self.tree))
         hd = self.tree.header()
         hd.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
@@ -213,7 +268,8 @@ class CutPage(QWidget):
         self.body.addWidget(left_w, 1)
 
         self.side_stack = QStackedWidget()
-        self.side_stack.addWidget(self._build_split_card())
+        self.side_stack.addWidget(self._build_split_card())  # thứ tự = TABS
+        self.side_stack.addWidget(self._build_reframe_card())
         self.side_stack.addWidget(self._build_frames_card())
         self.side_scroll = QScrollArea()
         self.side_scroll.setWidget(self.side_stack)
@@ -295,7 +351,10 @@ class CutPage(QWidget):
         e.textChanged.connect(self._settings_changed)
         return e
 
-    def _folder_row(self, v: QVBoxLayout, tab: str) -> tuple[w.ElidedLabel, QCheckBox, QCheckBox]:
+    def _folder_row(self, v: QVBoxLayout, tab: str,
+                    per_video: bool = True) -> tuple[w.ElidedLabel, QCheckBox | None, QCheckBox]:
+        """Lưu vào + Đổi, "Thư mục riêng mỗi video" (trừ thẻ Đổi tỉ lệ: mọi file ra chung một thư mục), "Mở thư mục
+        khi xong"."""
         self._section(v, "Lưu vào")
         row = QHBoxLayout()
         row.setSpacing(6)
@@ -307,12 +366,14 @@ class CutPage(QWidget):
         row.addWidget(lab, 1)
         row.addWidget(btn)
         v.addLayout(row)
-        per = QCheckBox("Thư mục riêng mỗi video")
-        per.setToolTip("Mỗi video gốc ra một thư mục con mang tên video, không lẫn với nhau")
+        per = None
+        if per_video:
+            per = QCheckBox("Thư mục riêng mỗi video")
+            per.setToolTip("Mỗi video gốc ra một thư mục con mang tên video, không lẫn với nhau")
+            per.toggled.connect(self._settings_changed)
+            v.addWidget(per)
         after = QCheckBox("Mở thư mục khi xong")
-        per.toggled.connect(self._settings_changed)
         after.toggled.connect(self._settings_changed)
-        v.addWidget(per)
         v.addWidget(after)
         return lab, per, after
 
@@ -377,16 +438,55 @@ class CutPage(QWidget):
         self.exact_box = Segmented(EXACT_LABELS, True, EXACT_TIPS)
         v.addWidget(self.exact_box)
         self._section(v, "Tỉ lệ khung hình")
-        self.aspect_box = Segmented(ASPECT_LABELS, "keep",
-                                    {"keep": "Giữ nguyên khung hình gốc", "9:16": "Dọc — TikTok, Shorts, Reels",
-                                     "16:9": "Ngang — YouTube", "1:1": "Vuông", "4:5": "Dọc 4:5 — Facebook, Instagram"})
+        self.aspect_box = Segmented(ASPECT_LABELS, "keep", ASPECT_TIPS)
         v.addWidget(self.aspect_box)
         self._section(v, "Khi đổi tỉ lệ")
-        self.fit_box = Segmented(FIT_LABELS, "blur", FIT_TIPS)
-        v.addWidget(self.fit_box)
-        for sb in (self.exact_box, self.aspect_box, self.fit_box):
+        self.split_fit_label = QLabel("")  # tên cách lấp khung đang chọn (+ vì sao chưa có ảnh xem trước)
+        self.split_fit_label.setObjectName("muted")
+        self.split_fit_label.setWordWrap(True)
+        v.addWidget(self.split_fit_label)
+        self.split_tiles = AspectTiles(TILE_H_SPLIT, note="")
+        self.split_tiles.picked.connect(lambda val: self._pick_fit("split", val))
+        v.addWidget(self.split_tiles)
+        for sb in (self.exact_box, self.aspect_box):
             sb.currentIndexChanged.connect(self._settings_changed)
         self.folder_label, self.per_video_chk, self.open_after_chk = self._folder_row(v, "split")
+        v.addStretch(1)
+        return card
+
+    def _build_reframe_card(self) -> QWidget:
+        """Thẻ Đổi tỉ lệ: Tỉ lệ · Cỡ khung (+ cỡ ra của video đang chọn) · Lấp khung (ảnh xem trước) · Lưu vào."""
+        card = QGroupBox("Cài đặt đổi tỉ lệ")
+        v = QVBoxLayout(card)
+        v.setContentsMargins(14, 30, 14, 14)
+        v.setSpacing(theme.SP['xs'])
+        self._section(v, "Tỉ lệ")
+        self.reframe_aspect_box = Segmented([(a, a) for a in cutter.REFRAME_ASPECTS], "1:1", ASPECT_TIPS)
+        v.addWidget(self.reframe_aspect_box)
+        self._section(v, "Cỡ khung")
+        self.reframe_size_box = Segmented(REFRAME_SIZE_LABELS, "1080", REFRAME_SIZE_TIPS)
+        v.addWidget(self.reframe_size_box)
+        self.reframe_hint = QLabel("")  # "a.mp4 1920×1080 → 1080×1080"
+        self.reframe_hint.setObjectName("muted")
+        self.reframe_hint.setWordWrap(True)
+        v.addWidget(self.reframe_hint)
+        for sb in (self.reframe_aspect_box, self.reframe_size_box):
+            sb.currentIndexChanged.connect(self._settings_changed)
+        self._section(v, "Lấp khung")
+        self.reframe_fit_label = QLabel("")
+        self.reframe_fit_label.setObjectName("muted")
+        self.reframe_fit_label.setWordWrap(True)
+        v.addWidget(self.reframe_fit_label)
+        self.reframe_tiles = AspectTiles(TILE_H_REFRAME, note="")
+        self.reframe_tiles.picked.connect(lambda val: self._pick_fit("reframe", val))
+        v.addWidget(self.reframe_tiles)
+        note = QLabel("Video dọc và ngang lẫn nhau: Cắt · giữ trái/trên nghĩa là giữ trái với video ngang, giữ trên "
+                      "với video dọc.")
+        note.setObjectName("muted")
+        note.setWordWrap(True)
+        v.addWidget(note)
+        row = self._folder_row(v, "reframe", per_video=False)  # mọi file ra chung một thư mục
+        self.reframe_folder_label, self.reframe_per_video_chk, self.reframe_open_after_chk = row
         v.addStretch(1)
         return card
 
@@ -453,7 +553,6 @@ class CutPage(QWidget):
         self.ranges_edit.setText(s.ranges)
         self.exact_box.setCurrentIndex(self.exact_box.findData(s.exact))
         self.aspect_box.setCurrentIndex(max(0, self.aspect_box.findData(s.aspect)))
-        self.fit_box.setCurrentIndex(max(0, self.fit_box.findData(s.fit)))
         self.per_video_chk.setChecked(s.per_video)
         self.open_after_chk.setChecked(s.open_after)
         self.frame_radio[f.mode].setChecked(True)
@@ -464,9 +563,15 @@ class CutPage(QWidget):
         self.fmt_box.setCurrentIndex(max(0, self.fmt_box.findData(f.fmt)))
         self.frames_per_video_chk.setChecked(f.per_video)
         self.frames_open_after_chk.setChecked(f.open_after)
-        for tab, lab in (("split", self.folder_label), ("frames", self.frames_folder_label)):
+        r = self.reframe
+        self.reframe_aspect_box.setCurrentIndex(max(0, self.reframe_aspect_box.findData(r.aspect)))
+        self.reframe_size_box.setCurrentIndex(max(0, self.reframe_size_box.findData(r.size)))
+        self.reframe_open_after_chk.setChecked(r.open_after)
+        for tab in FOLDER_KEYS:
+            lab = self._folder_label(tab)
             lab.setText(self.folder(tab))
             lab.setToolTip(self.folder(tab))
+        self._show_fit_names()
 
     # ---------- thẻ, thư mục ----------
     def tab(self) -> str:
@@ -486,17 +591,20 @@ class CutPage(QWidget):
         self._paint_all()
         self._refresh()
 
+    def _folder_label(self, tab: str) -> w.ElidedLabel:
+        return {"split": self.folder_label, "reframe": self.reframe_folder_label,
+                "frames": self.frames_folder_label}[tab]
+
     def folder(self, tab: str) -> str:
-        key = "cut/folder" if tab == "split" else "cut/frames_folder"
-        sub = "Chia video" if tab == "split" else "Xuất ảnh"
+        key, sub = FOLDER_KEYS.get(tab, FOLDER_KEYS["split"])
         return str(self.settings.value(key, "") or "") or str(Path(default_folder()) / sub)
 
     def pick_folder(self, tab: str) -> bool:
         d = QFileDialog.getExistingDirectory(self, "Chọn thư mục lưu", self.folder(tab))
         if not d:
             return False
-        self.settings.setValue("cut/folder" if tab == "split" else "cut/frames_folder", d)
-        lab = self.folder_label if tab == "split" else self.frames_folder_label
+        self.settings.setValue(FOLDER_KEYS[tab][0], d)
+        lab = self._folder_label(tab)
         lab.setText(d)
         lab.setToolTip(d)
         return True
@@ -525,61 +633,99 @@ class CutPage(QWidget):
         return [self.tree.topLevelItem(i) for i in range(self.tree.topLevelItemCount())]
 
     def _row(self, path: str) -> QTreeWidgetItem | None:
-        return next((r for r in self._rows() if r.data(0, PATH_ROLE) == path), None)
+        return self._items.get(path)
+
+    @staticmethod
+    def _videos_in(folder: Path, recursive: bool) -> list[Path]:
+        """Video trong thư mục (cả thư mục con nếu `recursive`), xếp theo đường dẫn không phân biệt hoa thường."""
+        out: list[Path] = []
+        if recursive:
+            for d, subs, names in os.walk(folder):
+                subs.sort(key=str.lower)
+                for n in sorted(names, key=str.lower):
+                    if Path(n).suffix.lower() in w.VIDEO_EXTS:
+                        out.append(Path(d) / n)
+        else:
+            try:
+                out = sorted((x for x in folder.iterdir() if x.suffix.lower() in w.VIDEO_EXTS and x.is_file()),
+                             key=lambda x: x.name.lower())
+            except OSError:
+                out = []
+        return out
 
     def add_files(self, paths: list[str]) -> None:
-        """Thêm video (thư mục → các file video cấp đầu). Trùng / không phải video thì bỏ qua."""
+        """Thêm video. Thư mục → các video trong đó (cả thư mục con khi bật "Cả thư mục con"); gốc của chúng là thư
+        mục đã thêm (`roots`, thẻ Đổi tỉ lệ giữ cây thư mục theo gốc). Trùng / không phải video thì bỏ qua."""
         if self._busy:
             return
-        have = {r.data(0, PATH_ROLE) for r in self._rows()}
-        new: list[str] = []
+        recursive = self.recursive_chk.isChecked()
+        entries: list[tuple[str, str | None]] = []
         for raw in paths:
             p = Path(raw)
-            cands = sorted((x for x in p.iterdir() if x.is_file()), key=lambda x: x.name.lower()) \
-                if p.is_dir() else [p]
-            for c in cands:
-                if c.suffix.lower() in w.VIDEO_EXTS and c.is_file():
-                    key = str(c)
-                    if key not in have:
-                        have.add(key)
-                        new.append(key)
+            if p.is_dir():
+                entries += [(str(c), str(p)) for c in self._videos_in(p, recursive)]
+            elif p.suffix.lower() in w.VIDEO_EXTS and p.is_file():
+                entries.append((str(p), None))
+        self._add_entries(entries)
+
+    def _add_entries(self, entries: list[tuple[str, str | None]]) -> None:
+        """Thêm các dòng (đường dẫn, gốc) một lần (500 dòng không giật), rồi đọc thông tin video ở luồng nền."""
+        new: list[str] = []
+        for key, root in entries:
+            if key not in self._items and key not in self.roots:
+                self.roots[key] = root
+                new.append(key)
         if not new:
             return
         self._loading = True
+        self.tree.setUpdatesEnabled(False)
+        items = []
         for key in new:
             r = QTreeWidgetItem([Path(key).name, "", "", ""])
             r.setData(0, PATH_ROLE, key)
             r.setToolTip(0, key)
             r.setFlags(r.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             r.setCheckState(0, Qt.CheckState.Checked)
-            self.tree.addTopLevelItem(r)
+            self._items[key] = r
+            items.append(r)
+        self.tree.addTopLevelItems(items)
+        for key in new:
             self._paint(key)
+        self.tree.setUpdatesEnabled(True)
         self._loading = False
+        self._probing += len(new)
         threading.Thread(target=self._probe_all, args=(new,), daemon=True).start()
         self._refresh()
 
     def _probe_all(self, paths: list[str]) -> None:
-        for p in paths:
-            self.b.probed.emit(p, probe.probe(p))
+        """Đọc thông tin nhiều video song song (500 video không phải đợi lần lượt), báo về theo thứ tự danh sách."""
+        with ThreadPoolExecutor(max_workers=max(1, min(6, len(paths)))) as ex:
+            for p, info in zip(paths, ex.map(probe.probe, paths)):
+                self.b.probed.emit(p, info)
 
     def _on_probed(self, path: str, info) -> None:
         self.infos[path] = info
+        self._probing = max(0, self._probing - 1)
         r = self._row(path)
-        if r is None:
-            return
-        self._loading = True
-        if info.ok and info.has_video and info.duration > 0:
-            r.setText(1, cutter.fmt_time(info.duration))
-            r.setText(2, f"{info.width}×{info.height}")
+        if r is not None:  # dòng đã bị bỏ khỏi danh sách thì thôi
+            self._loading = True
+            if info.ok and info.has_video and info.duration > 0:
+                r.setText(1, cutter.fmt_time(info.duration))
+                r.setText(2, f"{info.width}×{info.height}")
+            else:
+                r.setText(1, "—")
+                r.setText(2, "—")
+                for tab in self.status:
+                    self.status[tab][path] = "error"
+                    self.status_text[tab][path] = "Không đọc được video"
+            self._loading = False
+            self._paint(path)
+        if self._probing:  # còn video đang đọc: gom lại làm mới một lần (danh sách dài không giật)
+            if not self._refresh_timer.isActive():
+                self._refresh_timer.start()
         else:
-            r.setText(1, "—")
-            r.setText(2, "—")
-            for tab in self.status:
-                self.status[tab][path] = "error"
-                self.status_text[tab][path] = "Không đọc được video"
-        self._loading = False
-        self._paint(path)
-        self._refresh()
+            self._refresh_timer.stop()
+            self._refresh()
 
     def files(self) -> list[str]:
         """Các video đang tick (theo thứ tự danh sách)."""
@@ -597,6 +743,9 @@ class CutPage(QWidget):
         if self._busy:
             return
         for r in self.tree.selectedItems():
+            key = r.data(0, PATH_ROLE)
+            self._items.pop(key, None)
+            self.roots.pop(key, None)
             self.tree.takeTopLevelItem(self.tree.indexOfTopLevelItem(r))
         self._refresh()
 
@@ -604,6 +753,8 @@ class CutPage(QWidget):
         if self._busy:
             return
         self.tree.clear()
+        self._items.clear()
+        self.roots.clear()
         self._refresh()
 
     def _menu(self, pos) -> None:
@@ -626,15 +777,15 @@ class CutPage(QWidget):
 
     # ---------- cài đặt ----------
     def _read_settings(self) -> str:
-        """Ô nhập → self.split / self.frames. Trả câu lỗi của thẻ đang mở ("" = hợp lệ)."""
-        s, f = self.split, self.frames
+        """Ô nhập → self.split / self.reframe / self.frames (cách lấp khung đổi qua ô xem trước, không đọc ở đây).
+        Trả câu lỗi của thẻ Chia đoạn ("" = hợp lệ)."""
+        s, f, rf = self.split, self.frames, self.reframe
         s.mode = next((k for k, r in self.mode_radio.items() if r.isChecked()), s.mode)
         s.parts = self.parts_spin.value()
         s.marks = self.marks_edit.text()
         s.ranges = self.ranges_edit.text()
         s.exact = bool(self.exact_box.currentData())
         s.aspect = self.aspect_box.currentData() or "keep"
-        s.fit = self.fit_box.currentData() or "blur"
         s.per_video = self.per_video_chk.isChecked()
         s.open_after = self.open_after_chk.isChecked()
         err = ""
@@ -652,13 +803,43 @@ class CutPage(QWidget):
         f.fmt = self.fmt_box.currentData() or "jpg"
         f.per_video = self.frames_per_video_chk.isChecked()
         f.open_after = self.frames_open_after_chk.isChecked()
+        rf.aspect = self.reframe_aspect_box.currentData() or "1:1"
+        rf.size = self.reframe_size_box.currentData() or "1080"
+        rf.open_after = self.reframe_open_after_chk.isChecked()
         return err
+
+    def _job(self, tab: str):
+        return {"split": self.split, "reframe": self.reframe, "frames": self.frames}[tab]
+
+    def _tab_of(self, wd) -> str:
+        """Ô nhập này nằm ở thẻ nào."""
+        for i, (key, _label) in enumerate(TABS):
+            if wd is not None and self.side_stack.widget(i).isAncestorOf(wd):
+                return key
+        return self.tab()
 
     def _settings_changed(self, *_a) -> None:
         if self._loading:
             return
-        sender = self.sender()
-        tab = "frames" if sender is not None and self.side_stack.widget(1).isAncestorOf(sender) else "split"
+        self._changed(self._tab_of(self.sender()))
+
+    def _pick_fit(self, tab: str, value: str) -> None:
+        """Bấm một ô xem trước cách lấp khung (thẻ Chia đoạn hoặc Đổi tỉ lệ)."""
+        value = cutter.normalize_fit(value)
+        job = self.split if tab == "split" else self.reframe
+        if self._busy or job.fit == value:
+            return
+        job.fit = value
+        self._show_fit_names()
+        self._changed(tab)
+
+    def _show_fit_names(self) -> None:
+        self.split_tiles.set_current(self.split.fit)
+        self.reframe_tiles.set_current(self.reframe.fit)
+        for lab, fit in ((self.split_fit_label, self.split.fit), (self.reframe_fit_label, self.reframe.fit)):
+            lab.setText(f"Đang dùng: <b>{FIT_NAMES.get(fit, fit)}</b>")
+
+    def _changed(self, tab: str) -> None:
         self._read_settings()
         # đổi cài đặt → các dòng đã chạy của thẻ này về "Chờ" (lượt sau chạy lại theo cài đặt mới)
         for p in list(self.status[tab]):
@@ -672,9 +853,11 @@ class CutPage(QWidget):
         self._read_settings()
         _save(self.settings, "cut/split", self.split)
         _save(self.settings, "cut/frames", self.frames)
+        _save(self.settings, "cut/reframe", self.reframe)
+        self.settings.setValue("cut/recursive", self.recursive_chk.isChecked())
         self.settings.setValue("cut/tab", self.tab())
-        self.settings.setValue("cut/files", json.dumps([r.data(0, PATH_ROLE) for r in self._rows()],
-                                                       ensure_ascii=False))
+        rows = [[r.data(0, PATH_ROLE), self.roots.get(r.data(0, PATH_ROLE))] for r in self._rows()]
+        self.settings.setValue("cut/files", json.dumps(rows, ensure_ascii=False))
 
     # ---------- dự kiến + nút ----------
     def _first_info(self):
@@ -718,6 +901,66 @@ class CutPage(QWidget):
         self.frames_estimate.setText(ftext)
         return split_err if self.tab() == "split" else ""
 
+    # ---------- ảnh xem trước cách lấp khung + cỡ ra ----------
+    def _preview_clip(self, target) -> str | None:
+        """Video để xem trước: dòng đang bôi đen (đọc được); chưa bôi đen → video đầu tiên khác tỉ lệ đích
+        (`target(info) -> (rộng, cao)` của khung ra), không có thì video đầu tiên."""
+        ok = [p for p in (r.data(0, PATH_ROLE) for r in self.tree.selectedItems()) if self._usable(p)]
+        if ok:
+            return ok[0]
+        ready = [p for p in (r.data(0, PATH_ROLE) for r in self._rows()) if self._usable(p)]
+        for p in ready:
+            i = self.infos[p]
+            if differs(i.width, i.height, *target(i)):
+                return p
+        return ready[0] if ready else None
+
+    def _usable(self, p: str) -> bool:
+        info = self.infos.get(p)
+        return info is not None and info.ok and info.has_video and info.width > 0 and info.height > 0
+
+    def _update_preview(self) -> None:
+        """Ô xem trước của thẻ đang mở theo video đang bôi đen (thẻ khác cập nhật khi mở tới)."""
+        if not hasattr(self, "start_btn"):
+            return
+        tab = self.tab()
+        if tab == "reframe":
+            rf = self.reframe
+
+            def target(i):
+                return cutter.reframe_size(i.width, i.height, rf.aspect, rf.size)
+            p = self._preview_clip(target)
+            if p is None:
+                ex = cutter.reframe_size(1920, 1080, rf.aspect, rf.size) if rf.size != "source" else None
+                self.reframe_hint.setText(f"Khung ra {ex[0]}×{ex[1]}" if ex else "Khung ra theo cạnh video gốc")
+                self.reframe_fit_label.setText(f"Đang dùng: <b>{FIT_NAMES.get(rf.fit, rf.fit)}</b> · "
+                                               "thêm video để xem trước")
+                return
+            i = self.infos[p]
+            W, H = target(i)  # noqa: N806
+            same = cutter.reframe_mode(i, rf) == "copy"
+            self.reframe_hint.setText(f"{Path(p).name} {i.width}×{i.height} → {W}×{H}"
+                                      + (" · đã đúng cỡ, chép nguyên" if same else ""))
+            self.reframe_fit_label.setText(f"Đang dùng: <b>{FIT_NAMES.get(rf.fit, rf.fit)}</b> · xem trước "
+                                           f"<i>{Path(p).name}</i>")
+            self.reframe_tiles.show_for(W, H, (p, i.width, i.height, i.duration), rf.fit)
+        elif tab == "split":
+            s = self.split
+            on = s.exact and s.aspect != "keep"
+            p = self._preview_clip(lambda i: cutter.out_size(i.width, i.height, s.aspect)) if on else None
+            name = f"Đang dùng: <b>{FIT_NAMES.get(s.fit, s.fit)}</b>"
+            if not on:
+                self.split_fit_label.setText(name + (" · chọn tỉ lệ khác Giữ nguyên để xem trước"
+                                                     if s.exact else " · cần chế độ Chính xác"))
+            elif p is None:
+                self.split_fit_label.setText(name + " · thêm video để xem trước")
+            else:
+                i = self.infos[p]
+                W, H = cutter.out_size(i.width, i.height, s.aspect)  # noqa: N806
+                self.split_fit_label.setText(name + f" · xem trước <i>{Path(p).name}</i>")
+                self.split_tiles.show_for(W, H, (p, i.width, i.height, i.duration), s.fit)
+            self.split_tiles.setVisible(on and p is not None)
+
     def _refresh(self) -> None:
         if not hasattr(self, "start_btn"):
             return
@@ -725,7 +968,7 @@ class CutPage(QWidget):
         fast = not self.split.exact
         self.aspect_box.setEnabled(not fast and not self._busy)
         self.aspect_box.setToolTip("Đổi tỉ lệ cần chế độ Chính xác" if fast else "")
-        self.fit_box.setEnabled(not fast and self.split.aspect != "keep" and not self._busy)
+        self._update_preview()
         has = self.tree.topLevelItemCount() > 0
         self.list_stack.setCurrentWidget(self.tree if has else self.empty_view)
         ready = self._ready_files()
@@ -736,11 +979,13 @@ class CutPage(QWidget):
         else:
             todo = [p for p in ready if self.status[tab].get(p) != "done"]
             again = bool(ready) and not todo
-            verb = "Chia" if tab == "split" else "Xuất ảnh"
+            verb = {"split": "Chia", "reframe": "Đổi tỉ lệ", "frames": "Xuất ảnh"}[tab]
             if again:
                 self.start_btn.setText("Chạy lại")
             elif tab == "split":
                 self.start_btn.setText(f"Bắt đầu chia {len(todo)} video" if len(todo) > 1 else "Bắt đầu chia")
+            elif tab == "reframe":
+                self.start_btn.setText(f"Đổi tỉ lệ {len(todo)} video" if len(todo) > 1 else "Đổi tỉ lệ")
             else:
                 self.start_btn.setText(f"Bắt đầu xuất ảnh {len(todo)} video" if len(todo) > 1
                                        else "Bắt đầu xuất ảnh")
@@ -783,7 +1028,7 @@ class CutPage(QWidget):
         self._busy = on
         theme.tag(self.start_btn, variant="stop" if on else "primary")
         self.start_btn.setIcon(icons.icon("stop" if on else "scissors", 16, "danger_text" if on else "white"))
-        for wd in (self.add_btn, self.add_dir_btn, self.side_stack, self.tabs, self.more_btn):
+        for wd in (self.add_btn, self.add_dir_btn, self.recursive_chk, self.side_stack, self.tabs, self.more_btn):
             wd.setEnabled(not on)
         if on:
             self.run_bar.setValue(0)
@@ -812,7 +1057,7 @@ class CutPage(QWidget):
                 return
             folder = self.folder(tab)
         self._read_settings()
-        job = SplitSettings(**vars(self.split)) if tab == "split" else FrameSettings(**vars(self.frames))
+        job = replace(self._job(tab))  # bản sao: đổi cài đặt lúc đang chạy không ảnh hưởng lượt này
         reuse = {p: self._stopped.pop((tab, p)) for p in todo if (tab, p) in self._stopped}
         for p in todo:
             self.status[tab][p] = "wait"
@@ -821,15 +1066,17 @@ class CutPage(QWidget):
         self._card_decode = card_decode_enabled(self.settings)
         self._last_dec = None  # nhật ký chỉ ghi cách giải mã khi đổi (đỡ dài)
         self._run = {"tab": tab, "todo": todo, "done": 0, "outputs": 0, "user_stop": False, "t0": {},
-                     "folder": folder}
+                     "folder": folder, "job": job}
         self._runner = ffmpeg_tools.Runner()
         self._set_busy(True)
         self.counterChanged.emit(f"1/{len(todo)}")
-        self._log(f"Bắt đầu {'chia' if tab == 'split' else 'xuất ảnh'} {len(todo)} video → {folder}")
-        args = (self._runner, tab, todo, job, Path(folder), self._encoder, {p: self.infos[p] for p in todo}, reuse)
+        verb = {"split": "chia", "reframe": "đổi tỉ lệ", "frames": "xuất ảnh"}[tab]
+        self._log(f"Bắt đầu {verb} {len(todo)} video → {folder}")
+        args = (self._runner, tab, todo, job, Path(folder), self._encoder, {p: self.infos[p] for p in todo}, reuse,
+                {p: self.roots.get(p) for p in todo})
         threading.Thread(target=self._work, args=args, daemon=True).start()
 
-    def _work(self, runner, tab, todo, job, folder, encoder, infos, reuse) -> None:
+    def _work(self, runner, tab, todo, job, folder, encoder, infos, reuse, roots=None) -> None:
         """Luồng nền: lần lượt từng video. Không đụng giao diện — chỉ phát tín hiệu. Luôn báo all_done (kể cả lỗi lạ)
         để trang không kẹt ở trạng thái đang chạy."""
         reason = ""
@@ -840,7 +1087,8 @@ class CutPage(QWidget):
                 if 0 <= ffmpeg_tools.disk_free(folder) < MIN_FREE:
                     reason = "disk"
                     break
-                if not self._work_one(runner, tab, p, job, folder, encoder, infos[p], reuse.get(p)):
+                if not self._work_one(runner, tab, p, job, folder, encoder, infos[p], reuse.get(p),
+                                      (roots or {}).get(p)):
                     break
         finally:
             self.b.all_done.emit(reason)
@@ -861,14 +1109,18 @@ class CutPage(QWidget):
             self.b.note.emit(f"{Path(p).name}: {text}")
         return hw, jobs
 
-    def _work_one(self, runner, tab, p, job, folder, encoder, info, old) -> bool:
-        """Một video. False = bị Dừng (không làm video sau)."""
+    def _work_one(self, runner, tab, p, job, folder, encoder, info, old, root=None) -> bool:
+        """Một video. False = bị Dừng (không làm video sau). `root`: thư mục đã thêm chứa video (thẻ Đổi tỉ lệ giữ
+        cây thư mục con theo nó)."""
         self.b.progress.emit(p, -1.0, "")
 
         def prog(frac, text):
             self.b.progress.emit(p, frac, text)
         try:
-            hw, jobs = self._decode_plan(p, encoder)
+            if tab == "reframe" and cutter.reframe_mode(info, job) == "copy":
+                hw, jobs = "", 1  # chép nguyên: không giải mã, khỏi thử card
+            else:
+                hw, jobs = self._decode_plan(p, encoder)
             spot = None
             if old is not None:  # lượt trước bị Dừng: dọn file chính lượt đó tạo, chạy lại đúng chỗ cũ
                 kept = 0
@@ -887,6 +1139,9 @@ class CutPage(QWidget):
                     self.b.note.emit(f"{Path(p).name}: {note}")
                 res = cutter.split_video(runner, p, info, job, folder, encoder, segs, on_progress=prog, reuse=spot,
                                          hwdec=hw, jobs=jobs)
+            elif tab == "reframe":
+                res = cutter.reframe_video(runner, p, info, job, folder, encoder, root=root, on_progress=prog,
+                                           hwdec=hw)
             else:
                 res = cutter.extract_frames(runner, p, info, job, folder, on_progress=prog, reuse=spot, hwdec=hw)
             self.b.video_done.emit(p, res, "", None)
@@ -910,7 +1165,16 @@ class CutPage(QWidget):
 
     @staticmethod
     def _unit(tab: str) -> str:
-        return "đoạn" if tab == "split" else "ảnh"
+        return {"split": "đoạn", "reframe": "video", "frames": "ảnh"}[tab]
+
+    def _reframe_done_text(self, path: str, res) -> str:
+        """"✓ 1080×1080" khi xử lý lại hình, "✓ Chép nguyên (đã đúng 1:1)" khi chép nguyên."""
+        job = self._run.get("job")
+        if res.mode == "copy":
+            return f"✓ Chép nguyên (đã đúng {job.aspect})"
+        info = self.infos.get(path)
+        W, H = cutter.reframe_size(info.width, info.height, job.aspect, job.size)  # noqa: N806
+        return f"✓ {W}×{H}"
 
     def _on_progress(self, path: str, frac: float, text: str) -> None:
         if not self._busy:
@@ -958,15 +1222,24 @@ class CutPage(QWidget):
                     self._log(f"   {e}")
             else:
                 self.status[tab][path] = "done"
-                self.status_text[tab][path] = f"✓ {n} {unit}"
-                self._log(f"{name} → {n} {unit} ({fmt_secs(spent)})")
+                if tab == "reframe":
+                    text = self._reframe_done_text(path, res)
+                    self.status_text[tab][path] = text
+                    self._log(f"{name} → {text[2:]} ({fmt_secs(spent)})")
+                else:
+                    self.status_text[tab][path] = f"✓ {n} {unit}"
+                    self._log(f"{name} → {n} {unit} ({fmt_secs(spent)})")
         elif err == "stop":
             folder, stem, files, total = stopped
             self._stopped[(tab, path)] = (Path(folder), stem, [Path(f) for f in files])
             self.status[tab][path] = "stopped"
-            of = f"/{total}" if total else ""
-            self.status_text[tab][path] = f"Đã dừng ({len(files)}{of} {unit})"
-            self._log(f"{name}: Đã dừng ({len(files)}{of} {unit} xong — chạy lại sẽ làm lại từ đầu)")
+            if tab == "reframe":  # một video một file: file dở đã xoá
+                self.status_text[tab][path] = "Đã dừng"
+                self._log(f"{name}: Đã dừng (đã xoá file dở — chạy lại sẽ làm lại từ đầu)")
+            else:
+                of = f"/{total}" if total else ""
+                self.status_text[tab][path] = f"Đã dừng ({len(files)}{of} {unit})"
+                self._log(f"{name}: Đã dừng ({len(files)}{of} {unit} xong — chạy lại sẽ làm lại từ đầu)")
         else:
             self.status[tab][path] = "error"
             self.status_text[tab][path] = err[:120]
@@ -995,10 +1268,15 @@ class CutPage(QWidget):
             self.notice.emit("Đã dừng", "info")
         else:
             ok = sum(1 for p in run["todo"] if self.status[tab].get(p) == "done")
-            self._log(f"Xong: {ok}/{len(run['todo'])} video → {run['outputs']} {unit}")
-            self.notice.emit(f"Xong: {len(run['todo'])} video → {run['outputs']} {unit}",
-                             "ok" if ok == len(run["todo"]) else "warn")
-            after = self.split.open_after if tab == "split" else self.frames.open_after
+            n = len(run["todo"])
+            if tab == "reframe":
+                text = f"Xong: đổi tỉ lệ {ok}/{n} video" if ok < n else f"Xong: đổi tỉ lệ {n} video"
+                self._log(text)
+                self.notice.emit(text, "ok" if ok == n else "warn")
+            else:
+                self._log(f"Xong: {ok}/{n} video → {run['outputs']} {unit}")
+                self.notice.emit(f"Xong: {n} video → {run['outputs']} {unit}", "ok" if ok == n else "warn")
+            after = self._job(tab).open_after
             if after:
                 self._open_dir(run["folder"])
 

@@ -38,6 +38,10 @@ def env():
                               "yuv420p", "-c:a", "aac", "-shortest", str(src / name)])
         assert r.returncode == 0, r.stderr
     (src / "ghi-chu.txt").write_text("không phải video", encoding="utf-8")
+    (src / "con").mkdir()  # thư mục con: video dọc 180×320 (thẻ Đổi tỉ lệ, ô "Cả thư mục con")
+    r = ffmpeg_tools.run([ff, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=180x320:rate=25:duration=3",
+                          "-c:v", "libx264", "-g", "25", "-pix_fmt", "yuv420p", str(src / "con" / "doc.mp4")])
+    assert r.returncode == 0, r.stderr
     yield src
     mp.undo()
     shutil.rmtree(scratch, ignore_errors=True)
@@ -66,6 +70,7 @@ def settings(env, tmp_path):
     s = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
     s.setValue("cut/folder", str(tmp_path / "out"))
     s.setValue("cut/frames_folder", str(tmp_path / "anh"))
+    s.setValue("cut/reframe_folder", str(tmp_path / "rf"))
     return s
 
 
@@ -100,7 +105,7 @@ def add_ready(page, *paths):
 # ---------- Task 4: giao diện, cài đặt, Dự kiến ----------
 def test_tabs_switch_and_remember(page, settings):
     page.set_tab("frames")
-    assert page.tabs.currentData() == "frames" and page.side_stack.currentIndex() == 1
+    assert page.tabs.currentData() == "frames" and page.side_stack.currentIndex() == 2
     assert "ảnh" in page.start_btn.text().lower()
     page.set_tab("split")
     assert "chia" in page.start_btn.text().lower()
@@ -155,14 +160,15 @@ def test_frames_estimate(page, env):
     assert "3 ảnh" in page.frames_estimate.text()
 
 
-def test_fast_locks_aspect(page):
+def test_fast_locks_aspect(page, env):
+    add_ready(page, env / "mua.mp4")
     page.aspect_box.setCurrentIndex(page.aspect_box.findData("9:16"))
-    assert page.fit_box.isEnabled()
+    assert not page.split_tiles.isHidden()
     page.exact_box.setCurrentIndex(page.exact_box.findData(False))
-    assert not page.aspect_box.isEnabled() and not page.fit_box.isEnabled()
+    assert not page.aspect_box.isEnabled() and page.split_tiles.isHidden()
     page.exact_box.setCurrentIndex(page.exact_box.findData(True))
     page.aspect_box.setCurrentIndex(page.aspect_box.findData("keep"))
-    assert page.aspect_box.isEnabled() and not page.fit_box.isEnabled()
+    assert page.aspect_box.isEnabled() and page.split_tiles.isHidden()
 
 
 def test_settings_persist(settings):
@@ -172,13 +178,14 @@ def test_settings_persist(settings):
     a.rmin_edit.setText("00:00:15")
     a.rmax_edit.setText("00:01:00")
     a.aspect_box.setCurrentIndex(a.aspect_box.findData("1:1"))
-    a.fit_box.setCurrentIndex(a.fit_box.findData("crop"))
+    a.split_tiles.picked.emit("crop")  # bấm ô "Cắt · giữa" ở "Khi đổi tỉ lệ"
     a.frame_radio["scene"].setChecked(True)
     a.scene_spin.setValue(25)
     a.save()
     b = CutPage(settings)
     assert b.split.mode == "random" and b.split.rmin == 15 and b.split.rmax == 60
     assert b.split.aspect == "1:1" and b.split.fit == "crop" and b.mode_radio["random"].isChecked()
+    assert "Cắt · giữa" in b.split_fit_label.text()
     assert b.frames.mode == "scene" and b.frames.scene == 25 and b.rmin_edit.text() == "00:00:15"
     dispose(a, b)
 
@@ -384,3 +391,161 @@ def test_card_decode_setting_default_on(settings):
     assert card_decode_enabled(settings)
     settings.setValue("pref/cut_hwdec", False)
     assert not card_decode_enabled(settings)
+
+
+# ---------- thẻ Đổi tỉ lệ, "Cả thư mục con" ----------
+def test_three_tabs(page):
+    assert [page.tabs.itemData(i) for i in range(3)] == ["split", "reframe", "frames"]
+    page.set_tab("reframe")
+    assert page.tab() == "reframe" and page.side_stack.currentIndex() == 1
+    assert page.tabs.button(1).toolTip() == "Mỗi video ra đúng một bản ở tỉ lệ mới"
+
+
+def test_recursive_checkbox(page, env, settings):
+    assert not page.recursive_chk.isChecked()
+    page.add_files([str(env)])
+    assert len(page.files()) == 2
+    page.clear_list()
+    page.recursive_chk.setChecked(True)
+    page.add_files([str(env)])
+    assert len(page.files()) == 3
+    doc = str(env / "con" / "doc.mp4")
+    assert page.roots[doc] == str(env) and page.roots[str(env / "mua.mp4")] == str(env)
+    page.add_files([str(env / "lua.mp4")])  # trùng: giữ gốc là thư mục đã thêm
+    assert page.roots[str(env / "lua.mp4")] == str(env)
+    assert str(settings.value("cut/recursive")).lower() == "true"
+
+
+def test_single_file_has_no_root(page, env):
+    page.add_files([str(env / "mua.mp4")])
+    assert page.roots[str(env / "mua.mp4")] is None
+
+
+def test_files_and_roots_remembered(settings, env):
+    import json
+    from loopstation.ui.cut_page import CutPage
+    a = CutPage(settings)
+    a.recursive_chk.setChecked(True)
+    a.add_files([str(env)])
+    a.save()
+    saved = json.loads(settings.value("cut/files"))
+    assert [str(env / "con" / "doc.mp4"), str(env)] in saved
+    b = CutPage(settings)
+    assert b.roots[str(env / "con" / "doc.mp4")] == str(env) and len(b.files()) == 3
+    settings.setValue("cut/files", json.dumps([str(env / "mua.mp4")]))  # bản cũ: danh sách chuỗi
+    c = CutPage(settings)
+    assert [Path(p).name for p in c.files()] == ["mua.mp4"] and c.roots[str(env / "mua.mp4")] is None
+    dispose(a, b, c)
+
+
+def test_reframe_defaults_and_button(page, env):
+    page.recursive_chk.setChecked(True)
+    add_ready(page, env)
+    page.set_tab("reframe")
+    assert page.reframe_aspect_box.currentData() == "1:1"
+    assert page.reframe_size_box.currentData() == "1080"
+    assert page.reframe.fit == "blur" and page.reframe_tiles._current == "blur"
+    assert page.start_btn.text() == "Đổi tỉ lệ 3 video" and page.start_btn.isEnabled()
+    assert page.reframe_per_video_chk is None  # không có "Thư mục riêng mỗi video"
+
+
+def test_reframe_tiles_follow_selection(page, env):
+    import os
+    doc = env / "con" / "doc.mp4"
+    add_ready(page, env / "mua.mp4", doc)
+    page.set_tab("reframe")
+    assert wait(lambda: page.reframe_tiles._sig is not None, 10)
+    assert os.path.normcase(str(env / "mua.mp4")) in page.reframe_tiles._sig  # chưa bôi đen: video đầu khác tỉ lệ
+    page.tree.clearSelection()
+    page._items[str(doc)].setSelected(True)
+    assert wait(lambda: os.path.normcase(str(doc)) in page.reframe_tiles._sig, 10)
+    assert wait(page.reframe_tiles.loaded, 10)
+    page.reframe_tiles.picked.emit("crop_l")
+    assert page.reframe.fit == "crop_l" and page.reframe_tiles._current == "crop_l"
+
+
+def test_reframe_size_hint(page, env):
+    add_ready(page, env / "mua.mp4")
+    page.set_tab("reframe")
+    assert "→ 1080×1080" in page.reframe_hint.text() and "320×180" in page.reframe_hint.text()
+    page.reframe_aspect_box.setCurrentIndex(page.reframe_aspect_box.findData("9:16"))
+    page.reframe_size_box.setCurrentIndex(page.reframe_size_box.findData("720"))
+    assert "→ 720×1280" in page.reframe_hint.text()
+
+
+def test_old_fit_black_reads_letterbox(settings):
+    from loopstation.ui.cut_page import CutPage
+    settings.setValue("cut/split/fit", "black")
+    settings.setValue("cut/reframe/aspect", "3:2")
+    settings.setValue("cut/reframe/size", "4k")
+    settings.setValue("cut/reframe/fit", "lạ")
+    settings.setValue("cut/tab", "lạ")
+    page = CutPage(settings)
+    assert page.split.fit == "letterbox" and "Viền đen" in page.split_fit_label.text()
+    assert (page.reframe.aspect, page.reframe.size, page.reframe.fit) == ("1:1", "1080", "blur")
+    assert page.tab() == "split"
+    dispose(page)
+
+
+def test_reframe_settings_persist_and_reset_done(settings):
+    from loopstation.ui.cut_page import CutPage
+    a = CutPage(settings)
+    a.set_tab("reframe")
+    a.reframe_aspect_box.setCurrentIndex(a.reframe_aspect_box.findData("4:5"))
+    a.reframe_size_box.setCurrentIndex(a.reframe_size_box.findData("source"))
+    a.reframe_open_after_chk.setChecked(True)
+    a.status["reframe"]["x"] = "done"
+    a.reframe_tiles.picked.emit("letterbox")
+    assert "x" not in a.status["reframe"]  # đổi cài đặt → dòng Xong của thẻ này về Chờ
+    a.save()
+    assert settings.value("cut/tab") == "reframe"
+    b = CutPage(settings)
+    assert b.tab() == "reframe"
+    assert (b.reframe.aspect, b.reframe.size, b.reframe.fit, b.reframe.open_after) == \
+        ("4:5", "source", "letterbox", True)
+    assert b.reframe_aspect_box.currentData() == "4:5" and b.reframe_open_after_chk.isChecked()
+    dispose(a, b)
+
+
+def test_reframe_folder_default(settings):
+    from pathlib import Path as P
+    from loopstation.ui.cut_page import CutPage
+    from loopstation.ui.download_page import default_folder
+    settings.remove("cut/reframe_folder")
+    page = CutPage(settings)
+    assert page.folder("reframe") == str(P(default_folder()) / "Đổi tỉ lệ")
+    dispose(page)
+
+
+def test_run_reframe_end_to_end(page, env, tmp_path):
+    from loopstation.core import probe
+    page.recursive_chk.setChecked(True)
+    add_ready(page, env)
+    page.set_tab("reframe")
+    page.reframe_size_box.setCurrentIndex(page.reframe_size_box.findData("720"))
+    page.start()
+    assert page.is_busy()
+    assert wait(lambda: not page.is_busy(), 120)
+    texts = [page.tree.topLevelItem(i).text(3) for i in range(3)]
+    assert all(t == "✓ 720×720" or t.startswith("✓ Chép nguyên") for t in texts), texts
+    out = tmp_path / "rf" / env.name
+    doc = out / "con" / "doc 1x1.mp4"
+    assert doc.is_file() and (out / "mua 1x1.mp4").is_file() and (out / "lua 1x1.mp4").is_file()
+    info = probe.probe(str(doc))
+    assert (info.width, info.height) == (720, 720)
+    assert all(page.status["reframe"][p] == "done" for p in page.files())
+    assert page.status["split"] == {} and page.start_btn.text() == "Chạy lại"
+    assert "video" in page.log.toPlainText()
+
+
+def test_add_300_files_fast(page, tmp_path):
+    d = tmp_path / "nhieu"
+    d.mkdir()
+    for i in range(300):
+        (d / f"v{i:03d}.mp4").write_bytes(b"")
+    t = time.perf_counter()
+    page.add_files([str(d)])
+    spent = time.perf_counter() - t
+    assert page.tree.topLevelItemCount() == 300
+    assert spent < 2.0, spent
+    assert wait(lambda: all(page.tree.topLevelItem(i).text(1) for i in range(300)), 90)
