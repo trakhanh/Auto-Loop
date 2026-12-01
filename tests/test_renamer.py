@@ -97,7 +97,25 @@ def test_overrides(tmp_path):
     files = _base(tmp_path)
     rows = rn.plan(files, rn.RenameRule(), set(files), {files[2]: "mo_dau"})
     assert rows[2].new_name == "mo_dau.mp4" and rows[2].status == "rename"
-    assert rows[3].new_name == "03_mua.MP4"
+    # cả cảnh 7 gõ tay: cảnh đó không chiếm số, cảnh sau dồn lên (như bỏ tick)
+    assert rows[3].new_name == "02_mua.MP4"
+
+
+def test_override_takes_no_number(tmp_path):
+    files = _base(tmp_path)
+    # gõ tay một file của cảnh 5: file còn lại vẫn nhận số của cảnh, các cảnh sau không đổi
+    rows = rn.plan(files, rn.RenameRule(), set(files), {files[0]: "mo_dau"})
+    assert _names(rows) == ["mo_dau.mp4", "01_TakeB.mp4", "02_fly.mp4", "03_mua.MP4"]
+    # gõ tay cả cảnh 5: không chiếm số
+    rows = rn.plan(files, rn.RenameRule(), set(files), {files[0]: "a", files[1]: "b"})
+    assert _names(rows) == ["a.mp4", "b.mp4", "01_fly.mp4", "02_mua.MP4"]
+    # mỗi file một số: file gõ tay không chiếm số
+    rows = rn.plan(files, rn.RenameRule(mode="each"), set(files), {files[1]: "giua"})
+    assert _names(rows) == ["01_TakeA.mp4", "giua.mp4", "02_fly.mp4", "03_mua.MP4"]
+    # file không có số cảnh, "Đánh số tiếp": số tiếp sau cảnh cuối không tính cảnh gõ tay
+    x = _mk(tmp_path, "x.png")
+    rows = rn.plan(files + [x], rn.RenameRule(), set(files) | {x}, {files[2]: "mo_dau"})
+    assert rows[-1].new_name == "03_x.png"
 
 
 @pytest.mark.parametrize("bad", ["a:b", "", "con", "x.", "x ", "LPT3", "nul.backup", "a/b", "x" * 250])

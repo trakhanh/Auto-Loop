@@ -198,8 +198,10 @@ class RenamePage(QWidget):
         self._refresh_undo()
         self.setAcceptDrops(True)
         theme.on_change(self, lambda pg: pg._paint())
+        # Ctrl+Z cả cửa sổ khi trang đang hiện (kể cả ngay sau khi bấm thanh bên, tiêu điểm còn ở nút thanh bên);
+        # đang gõ chữ / số trong một ô thì vẫn là hoàn tác chữ của ô đó
         undo_key = QShortcut(QKeySequence.StandardKey.Undo, self)
-        undo_key.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        undo_key.setContext(Qt.ShortcutContext.WindowShortcut)
         undo_key.activated.connect(self._undo_key)
 
     # ---------- dựng giao diện ----------
@@ -595,8 +597,10 @@ class RenamePage(QWidget):
         added = self._add(found)
         if paths and not found:
             self.notice.emit("Không thấy file ảnh / video nào để đổi tên", "info")
-        elif skipped and not added:
-            self.notice.emit(f"Bỏ qua {skipped} file không phải ảnh / video", "info")
+        elif not added:
+            self.notice.emit("Các file này đã có trong danh sách", "info")
+        elif skipped:
+            self.notice.emit(f"Đã thêm {added} file · bỏ qua {skipped} file không phải ảnh / video", "info")
 
     def set_files(self, paths: list[Path], mode: str = "scene") -> None:
         """Lọc hình gọi ("Sang Đổi tên"): thay danh sách bằng các file này, mở sẵn cách đánh số `mode`. Không đổi gì
@@ -896,6 +900,8 @@ class RenamePage(QWidget):
 
     def _undo_key(self) -> None:
         """Ctrl+Z trên trang: Hoàn tác lần đổi tên trước (có hỏi lại). Đang gõ chữ / số thì là hoàn tác chữ của ô đó."""
+        if not self.isVisible():
+            return
         fw = QApplication.focusWidget()
         if isinstance(fw, (QLineEdit, QAbstractSpinBox, QTextEdit, QPlainTextEdit)) and not \
                 (isinstance(fw, QPlainTextEdit) and fw.isReadOnly()):
@@ -938,16 +944,27 @@ class RenamePage(QWidget):
     def _after(self, res, verb: str) -> None:
         """Sau khi đổi / hoàn tác: bảng mang tên mới (quét lại), lỗi từng file vào nhật ký, báo kết quả."""
         moved = {self._key(old): new for old, new in res.done}
+        fixed: dict[str, Path] = {}  # file kẹt tên tạm → tên đã khôi phục
+        swept: set[str] = set()
         files: list[Path] = []
+        seen: set[str] = set()
         for p in self._files:
             new = moved.get(self._key(p))
             if new is not None:
-                if p in self._enabled:
-                    self._enabled.discard(p)
-                    self._enabled.add(new)
+                was_on = p in self._enabled
+                self._enabled.discard(p)
                 self._overrides.pop(p, None)  # tên gõ tay đã dùng xong
+                if new.name.endswith(renamer.TMP_SUFFIX):  # không bao giờ hiện dòng ".ktls_tmp": khôi phục ngay
+                    new = self._unstick(new, fixed, swept)
+                    if new is None:
+                        continue
+                if was_on:
+                    self._enabled.add(new)
                 p = new
-            files.append(p)
+            k = self._key(p)
+            if k not in seen:
+                seen.add(k)
+                files.append(p)
         self._files = files
         self._keys = {self._key(p) for p in files}
         self._drop_missing(rebuild=False)
@@ -963,6 +980,20 @@ class RenamePage(QWidget):
         self.notice.emit(msg + (" — Ctrl+Z để hoàn tác" if n and verb == "Đã đổi tên" else ""),
                          "warn" if res.errors else "ok")
         self._refresh_undo()
+
+    def _unstick(self, tmp: Path, fixed: dict[str, Path], swept: set[str]) -> Path | None:
+        """File lõi báo còn kẹt ở tên tạm: khôi phục cả thư mục (một lần), trả tên đã khôi phục. Không được thì None
+        (bỏ dòng khỏi danh sách, ghi nhật ký)."""
+        d = self._key(tmp.parent)
+        if d not in swept:
+            swept.add(d)
+            for t, dest in renamer.recover_leftovers(tmp.parent):
+                self._log(f"Khôi phục {t.name} → {dest.name}")
+                fixed[self._key(t)] = dest
+        dest = fixed.get(self._key(tmp))
+        if dest is None:
+            self._log(f"{tmp.name}: vẫn đang tên tạm — bỏ khỏi danh sách; mở lại thư mục sau để app tự khôi phục")
+        return dest
 
     def _drop_missing(self, rebuild: bool = True) -> None:
         """File đã bị xoá / đổi tên ở chỗ khác: bỏ khỏi danh sách (ghi nhật ký)."""

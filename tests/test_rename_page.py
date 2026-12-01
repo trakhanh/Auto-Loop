@@ -269,6 +269,42 @@ def test_many_files_stay_fast(page, tmp_path):
     assert row.text(1) == "Canh_01.png"
 
 
+def test_readd_same_files_says_so(page, folder):
+    got = []
+    page.notice.connect(lambda text, kind: got.append(text))
+    page.add_paths([str(folder)])
+    page.add_paths([str(folder / "x.png")])
+    assert got == ["Các file này đã có trong danh sách"] * 2
+    assert page.table.topLevelItemCount() == len(NAMES)
+
+
+def test_stuck_tmp_result_never_shown(page, folder, monkeypatch):
+    """Lõi trả về file kẹt ở tên tạm (.ktls_tmp): trang khôi phục ngay, không bao giờ hiện dòng .ktls_tmp."""
+    import os
+    import loopstation.ui.rename_page as rp
+    from loopstation.core import renamer
+
+    def stuck_apply(rows, journal):
+        old = folder / "5_TakeA.mp4"
+        tmp = folder / ("5_TakeA.mp4" + renamer.TMP_SUFFIX)
+        os.rename(old, tmp)
+        return renamer.RenameResult([(old, tmp)], ["5_TakeA.mp4: Không trả lại được, file đang tên tạm"])
+
+    monkeypatch.setattr(rp, "confirm_rename", lambda *a: True)
+    monkeypatch.setattr(rp.renamer, "apply", stuck_apply)
+    page.run()
+    shown = [it.text(0) for it in items(page)]
+    assert not any(t.endswith(renamer.TMP_SUFFIX) for t in shown)
+    assert "5_TakeA.mp4" in shown and (folder / "5_TakeA.mp4").exists()
+    assert "Khôi phục 5_TakeA.mp4.ktls_tmp → 5_TakeA.mp4" in page.log.toPlainText()
+    # không khôi phục được (file vẫn bị giữ): bỏ dòng khỏi danh sách, ghi nhật ký
+    monkeypatch.setattr(rp.renamer, "recover_leftovers", lambda d: [])
+    page.run()
+    shown = [it.text(0) for it in items(page)]
+    assert not any(t.endswith(renamer.TMP_SUFFIX) for t in shown) and "5_TakeA.mp4" not in shown
+    assert "vẫn đang tên tạm" in page.log.toPlainText()
+
+
 def test_recovers_leftover_tmp(env, tmp_path):
     from PySide6.QtCore import QSettings
     from loopstation.ui.rename_page import RenamePage
@@ -343,6 +379,38 @@ def test_sidebar_and_home(env, tmp_path):
         win.home.cards["rename"].click()
         pump(0.2)
         assert win.stack.currentIndex() == mw.RENAME_PAGE and win.rename_btn.isChecked()
+        # Ctrl+Z ngay sau khi bấm thanh bên (tiêu điểm còn ở nút thanh bên): hỏi Hoàn tác lần đổi tên trước
+        import json
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QMessageBox
+        from loopstation.core import renamer
+        journal = renamer.journal_path()
+        journal.write_text(json.dumps([{"time": "2026-12-02T10:00:00", "pairs": [
+            [str(tmp_path / "5_a.png"), str(tmp_path / "01_a.png")]]}]), encoding="utf-8")
+        asked = []
+        mp.setattr(QMessageBox, "question",
+                   staticmethod(lambda *a, **k: asked.append(a[2]) or QMessageBox.StandardButton.No))
+        win.activateWindow()
+        win.rename_btn.setFocus()
+        pump(0.1)
+        QTest.keyClick(win.rename_btn, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+        pump(0.1)
+        assert asked and "Trả 1 file" in asked[0]
+        # đang gõ trong ô mẫu tên: Ctrl+Z là hoàn tác chữ, không hỏi
+        asked.clear()
+        win.rename_page.template_edit.setFocus()
+        pump(0.1)
+        QTest.keyClick(win.rename_page.template_edit, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+        pump(0.1)
+        assert not asked
+        # trang khác: Ctrl+Z không hỏi đổi tên
+        win.go_to(mw.HOME_PAGE)
+        pump(0.1)
+        QTest.keyClick(win.nav.button(mw.HOME_PAGE), Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+        pump(0.1)
+        assert not asked
+        journal.unlink()
         win.go_to(0)
         pump(0.2)
     finally:

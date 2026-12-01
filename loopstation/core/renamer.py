@@ -160,7 +160,8 @@ def plan(files: list[Path], rule: RenameRule, enabled: set[Path],
     rows: list[Row | None] = [None] * len(files)
     for idxs in groups.values():
         paths = [files[i] for i in idxs]
-        nums = _numbers(paths, rule, enabled)
+        # file gõ tay tên không chiếm số (như bỏ tick): cảnh mà mọi file tick đều gõ tay thì không chiếm số
+        nums = _numbers(paths, rule, {p for p in enabled if p not in overrides})
         for k, p in enumerate(paths):
             gi = idxs[k]
             if p not in enabled:
