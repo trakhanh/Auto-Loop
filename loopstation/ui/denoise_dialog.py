@@ -76,7 +76,7 @@ class DenoiseDialog(QDialog):
     def __init__(self, settings: QSettings, files: list[str] | None = None, parent=None):
         super().__init__(parent)
         self.settings = settings
-        self.setWindowTitle("Lọc tạp âm video")
+        self.setWindowTitle("Lọc tạp âm file")
         self.setMinimumSize(640, 520)
         self.runner: ffmpeg_tools.Runner | None = None
         self._busy = False
@@ -87,7 +87,7 @@ class DenoiseDialog(QDialog):
         ic = QLabel()
         icons.bind(ic, "waves", 28, "accent_text")
         ic.setFixedSize(28, 28)
-        title = QLabel("Lọc tạp âm — gió, ù nền, tiếng xì")
+        title = QLabel("Lọc tạp âm file — gió, ù nền, tiếng xì")
         title.setObjectName("updateTitle")
         head.addWidget(ic)
         head.addWidget(title, 1)

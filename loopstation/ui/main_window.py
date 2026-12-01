@@ -5,6 +5,7 @@ import copy
 import html
 import json
 import os
+import re
 import shutil
 import threading
 import time
@@ -805,12 +806,11 @@ class MainWindow(QMainWindow):
             zl.addWidget(b)
         head.addWidget(self.tl_zoom)
         tl_lay.addLayout(head)
-        # thân dải đáy: dòng chọn nhạc + dòng thời gian + thanh cuộn ngang (thu gọn thì ẩn cả khối)
+        # thân dải đáy: dòng thời gian + thanh cuộn ngang (thu gọn thì ẩn cả khối)
         self.tl_body = QWidget()
         bl = QVBoxLayout(self.tl_body)
         bl.setContentsMargins(0, 0, 0, 0)
         bl.setSpacing(2)
-        bl.addWidget(self.music_tab.range_bar)  # ♪ Nhạc chạy từ clip … tới … · bài đầu …
         bl.addWidget(tl)
         bl.addWidget(tl.scrollbar)
         tl.scrollbar.setVisible(False)
@@ -3091,11 +3091,16 @@ class MainWindow(QMainWindow):
             f" <span style='color:{theme.css_color('warn_text')}'>· chưa chọn thư mục lưu (trang Xuất)</span>"
         item = self._editing_item
         # dòng trạng thái: điều quan trọng nhất trước (độ dài, số dòng, trộn) — đầy đủ nằm trong chú thích
-        line = f"Sẵn sàng · {rq.fmt_len(tl.total)} · {rq.describe(proj, 'video')} → {name}.mp4" + (
-            "" if proj.export.output_dir else " · chưa chọn thư mục lưu (trang Xuất)")
+        # (thời lượng, thiếu thư mục lưu, kiểu xếp trước; chi tiết sau — dòng hẹp bị cắt ở cuối thì vẫn còn phần chính)
+        order = f"Ngẫu nhiên (mầm {v.seed})" if v.order == "shuffle" else "Theo thứ tự"
+        rest = re.sub(r"\s*·?\s*số mầm \d+", "", rq.describe(proj, "video")).strip(" ·")
+        line = " · ".join(x for x in (
+            "Sẵn sàng", rq.fmt_len(tl.total),
+            "" if proj.export.output_dir else "chưa chọn thư mục lưu (trang Xuất)",
+            order, f"{rest} → {name}.mp4") if x)
         self.video_tab.set_ready(f"<b>Sẵn sàng:</b> {html.escape(' · '.join(bits))} → <b>{html.escape(name)}.mp4</b>"
                                  + where, f"Cập nhật “{Path(item.output).stem}”" if item else "Thêm vào hàng đợi",
-                                 line=line)
+                                 line=line, warn=not proj.export.output_dir)
         names = [Path(tl.clip_infos[k].path).stem for k in heard if k in tl.clip_infos]
         self.music_tab.mixer.set_sources(list(dict.fromkeys(names)), len({c.path for c in v.clips if c.enabled}))
 

@@ -385,6 +385,12 @@ class BatchDialog(QDialog):
         vol_reset.setToolTip("Đặt lại theo Bảng trộn âm của dự án đang mở")
         vol_reset.clicked.connect(self._reset_volumes)
         vfl.addWidget(vol_reset)
+        self.volume_btn = QPushButton("Âm lượng riêng…")
+        self.volume_btn.setObjectName("ghost")
+        self.volume_btn.setIcon(icons.icon("sliders", 14))
+        self.volume_btn.setEnabled(False)  # bật khi bấm chọn một video trong bảng
+        self.volume_btn.clicked.connect(self._volume_clicked)
+        vfl.addWidget(self.volume_btn)
         for s in (self.vol_music, self.vol_source, *self.vol_amb):
             s.valueChanged.connect(lambda *_: self._volumes_changed())
         # trình phát giống màn hình chính: bấm một dòng là xem đúng video đó (hình + tiếng), Space = Phát / Dừng
@@ -449,6 +455,7 @@ class BatchDialog(QDialog):
         self.tree.itemDoubleClicked.connect(lambda it, _c: self._edit(self.tree.indexOfTopLevelItem(it)))
         self.tree.itemChanged.connect(lambda *_: self._update_summary())
         self.tree.currentItemChanged.connect(lambda *_: self._preview_timer.start())
+        self.tree.currentItemChanged.connect(lambda *_: self._update_volume_btn())
         self.summary = QLabel("Chọn thư mục cha để xem danh sách video sẽ tạo.")
         self.summary.setWordWrap(True)
         self.run_now = QCheckBox("Chạy hàng đợi ngay sau khi thêm")
@@ -868,6 +875,7 @@ class BatchDialog(QDialog):
                 btn.setMinimumWidth(btn.sizeHint().width() + 14)  # chữ không bị cắt
                 btn.clicked.connect(lambda _=False, k=len(self._projects) - 1: self._edit(k))
                 self.tree.setItemWidget(it, C_EDIT, btn)
+        self._update_volume_btn()
 
     # ---------- chỉnh tay từng video ----------
     def _edit(self, row: int) -> None:
@@ -1064,6 +1072,17 @@ class BatchDialog(QDialog):
         r = self._current_row()
         if r is not None and self.jobs[r].folder not in self._vol_overrides:
             self.player_panel.player.set_gains(self._gains(self._batch_vol()))
+
+    def _update_volume_btn(self) -> None:
+        r = self._current_row()
+        self.volume_btn.setEnabled(r is not None)
+        self.volume_btn.setToolTip("Chỉnh âm lượng riêng cho video đang chọn (không theo mức chung của cả loạt)"
+                                   if r is not None else "Bấm chọn một video trong bảng rồi chỉnh âm lượng riêng cho nó")
+
+    def _volume_clicked(self) -> None:
+        r = self._current_row()
+        if r is not None:
+            self._edit_volume(r)
 
     def _edit_volume(self, row: int) -> None:
         proj = self._projects[row]

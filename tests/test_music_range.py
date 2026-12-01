@@ -159,6 +159,8 @@ def _load(win, p):
 @need_media
 def test_one_row_controls_the_music(win):
     _load(win, _proj())
+    win.go_to(1)  # khoảng nhạc nằm ở đầu trang Nhạc (không còn trên dải thời gian)
+    pump(0.2)
     bar = win.music_tab.range_bar
     assert bar.isVisibleTo(win)
     starts = [bar.start.itemText(k) for k in range(bar.start.count())]

@@ -490,6 +490,7 @@ class DownloadPage(QWidget):
         self.more_btn.setMenu(m)
         bar.addWidget(self.selected_label)
         bar.addWidget(self.opts_summary, 1)
+        bar.addWidget(self.section_btn)  # thanh dưới: ElidedLabel bên cạnh co lại nhường chỗ
         bar.addWidget(self.more_btn)
         bar.addWidget(self.open_btn)
         bar.addWidget(self.start_btn)
@@ -547,6 +548,12 @@ class DownloadPage(QWidget):
         self.remove_btn.setIcon(icons.icon("trash", 14))
         self.remove_btn.setToolTip("Bỏ các video đang tick (và đang hiện) khỏi danh sách — không xoá file đã tải")
         self.remove_btn.clicked.connect(self.remove_checked)
+        self.section_btn = QPushButton("Chỉ tải đoạn…")
+        theme.tag(self.section_btn, variant="ghost")
+        self.section_btn.setIcon(icons.icon("scissors", 14))
+        self.section_btn.clicked.connect(self._section_clicked)
+        self.tree.itemSelectionChanged.connect(self._update_section_btn)
+        self._update_section_btn()
         row.addWidget(self.all_chk)
         row.addWidget(self.quick_btn)
         row.addWidget(self.filter_edit, 1)
@@ -555,6 +562,24 @@ class DownloadPage(QWidget):
         row.addWidget(self.filter_count)
         row.addWidget(self.remove_btn)
         return row
+
+    def _section_entry(self) -> dq.Entry | None:
+        """Video đang bôi đen khi đúng một dòng và còn chờ / lỗi (đã tải hay đang tải thì không cắt đoạn được nữa)."""
+        sel = self.tree.selectedItems()
+        e = self._entry_of(sel[0]) if len(sel) == 1 else None
+        return e if e is not None and e.status in ("pending", "error") else None
+
+    def _update_section_btn(self) -> None:
+        e = self._section_entry()
+        self.section_btn.setEnabled(e is not None)
+        self.section_btn.setToolTip("Chỉ tải một đoạn Từ–Đến của video đang bôi đen (cả hai trống = tải cả video)"
+                                    if e is not None else
+                                    "Bôi đen đúng một video đang Chờ hoặc Lỗi để chọn đoạn cần tải")
+
+    def _section_clicked(self) -> None:
+        e = self._section_entry()
+        if e is not None:
+            self._ask_section(e)
 
     # ---------- lọc / chọn ----------
     def _match(self, e: dq.Entry) -> bool:
@@ -1347,6 +1372,7 @@ class DownloadPage(QWidget):
         row = self._row(e)
         if row is None:
             return
+        self._update_section_btn()
         self._updating_tree = True
         if not e.unread:
             row.setCheckState(0, Qt.CheckState.Checked if e.checked else Qt.CheckState.Unchecked)
@@ -1855,6 +1881,7 @@ class DownloadPage(QWidget):
     def _changed(self) -> None:
         self.counterChanged.emit(self.queue.counter_text())
         self._update_counts()
+        self._update_section_btn()
         self.save()
 
     def _side_need(self) -> int:

@@ -28,7 +28,7 @@ CARDS = [
     ("batch", "folder", "warn", "Xuất hàng loạt",
      "Nhiều video cùng kiểu một lần: mỗi thư mục con = một video.",
      "Dùng dự án đang mở làm khuôn"),
-    ("denoise", "waves", "success", "Lọc tạp âm",
+    ("denoise", "waves", "success", "Lọc tạp âm file",
      "Bỏ gió, ù nền trong video — giữ tiếng bước chân, nước, lửa. Như Premiere Reduce Noise.",
      "Nhiều video một lần → bản _DeNoise cạnh file gốc"),
     ("download", "download", "accent", "Tải video",

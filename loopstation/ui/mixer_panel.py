@@ -121,7 +121,7 @@ class MixerPanel(QGroupBox):
         icons.bind(dlab, "waves", 14, "accent_text")
         dlab.setFixedSize(14, 14)
         drow.addWidget(dlab)
-        drow.addWidget(QLabel("Lọc tạp âm:"))
+        drow.addWidget(QLabel("Lọc tiếng gốc clip:"))
         self.denoise_group = QButtonGroup(self)
         self.denoise_buttons: dict[str, QPushButton] = {}
         for key, text in DENOISE_MODES:

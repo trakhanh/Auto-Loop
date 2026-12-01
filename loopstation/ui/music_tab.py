@@ -176,6 +176,11 @@ class MusicTab(QWidget):
         lv.setContentsMargins(0, 0, 0, 0)
         lv.setSpacing(8)
         lv.addWidget(self.banner)
+        # "♪ Nhạc chạy từ clip … tới … · bài đầu …": một dòng, ngay dưới dòng tóm tắt đầu trang Nhạc
+        from .music_range import MusicRangeBar
+        self.range_bar = MusicRangeBar()
+        self.range_bar.changed.connect(self._emit)
+        lv.addWidget(self.range_bar)
         lv.addWidget(left_split, 1)
         self.next_btn = w.ShrinkButton("Tiếp theo: Xuất thành phẩm")
         self.next_btn.setObjectName("nextStepBtn")
@@ -220,10 +225,6 @@ class MusicTab(QWidget):
         f.setVerticalSpacing(8)
         f.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)  # cột hẹp / chữ to: nhãn lên trên, không đẩy cột
         f.addRow("Chế độ phát", self.order)
-        # "♪ Nhạc chạy từ clip … tới … · bài đầu …": một dòng duy nhất, cửa sổ chính đặt ngay trên dòng thời gian
-        from .music_range import MusicRangeBar
-        self.range_bar = MusicRangeBar()
-        self.range_bar.changed.connect(self._emit)
         self._legacy_start_at = 0.0  # "Nhạc vào lúc" của dự án cũ — giữ tới khi cửa sổ chính quy đổi
         f.addRow(self.lbl_seed, self.seed_wrap)
         self.pin_info = QLabel("")

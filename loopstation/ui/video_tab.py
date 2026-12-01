@@ -251,8 +251,6 @@ class VideoTab(QWidget):
         head.setToolTip(COL_NEXTXF, "Crossfade khi chuyển sang clip kế tiếp. Cắt = nối thẳng")
         head.setToolTip(COL_MARK, "📌 Ghim chỗ này khi trộn ngẫu nhiên · ★ Clip mở đầu — bấm biểu tượng trên dòng để "
                                   "bật / tắt (đang bôi đen nhiều dòng: áp cho cả các dòng đó). Chuột phải vẫn có")
-        head.setToolTip(COL_MUSIC, "Bấm ô để chọn nhạc cho clip: Tiếp tục playlist · Không nhạc · Bắt đầu bằng bài X "
-                                   "(phát bài đó từ đầu rồi tiếp playlist). Bôi đen nhiều dòng rồi bấm: áp cho cả các dòng")
         head.setTextAlignment(COL_NAME, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         head.setTextAlignment(COL_TRIM, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         for col in (COL_PLAYS, COL_LOOPXF, COL_NEXTXF, COL_DUR):  # cột số: tiêu đề và giá trị cùng căn phải
@@ -466,6 +464,7 @@ class VideoTab(QWidget):
         # ----- dòng trạng thái một dòng: Sẵn sàng / lỗi + Xem thứ tự · Trộn lại · Thêm vào hàng đợi -----
         self._ready_html = ""
         self._ready_line = ""
+        self._ready_warn = False
         self._problem = ""
         self.status_line = QFrame()
         self.status_line.setObjectName("statusLine")
@@ -474,6 +473,8 @@ class VideoTab(QWidget):
         sl.setSpacing(6)
         self.status_icon = QLabel()  # ✓ sẵn sàng / ⓘ cần làm gì đó (vẽ bằng icon: chữ ✓ không phải phông nào cũng có)
         self.status_icon.setFixedSize(16, 16)
+        self._status_ic: tuple[str, str] | None = None  # (icon, tone) đang vẽ — đổi bộ màu thì vẽ lại từ đây
+        theme.on_change(self.status_icon, lambda _wd: self._paint_status_icon())  # đăng ký một lần duy nhất
         sl.addWidget(self.status_icon)
         self.status_text = w.ElidedLabel("")
         self.status_text.setTextFormat(Qt.TextFormat.PlainText)
@@ -497,7 +498,7 @@ class VideoTab(QWidget):
         self.ready_add.setObjectName("accentBtn")
         self.ready_add.setIcon(icons.icon("plus", 13, "accent_text"))
         self.ready_add.setIconSize(QSize(13, 13))
-        self.ready_add.setToolTip("Thêm video này vào hàng đợi xuất (trang Hàng đợi chạy lần lượt)")
+        self.ready_add.setToolTip(self._ADD_TIP)
         self.ready_add.clicked.connect(self.queueAddRequested.emit)
         for b in (self.preview_toggle, self.reshuffle_btn, self.ready_add):
             sl.addWidget(b, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -1035,7 +1036,7 @@ class VideoTab(QWidget):
         ic = QLabel()
         icons.bind(ic, "waves", 18, "accent_text")
         ic.setFixedSize(18, 18)
-        title = QLabel("Lọc tạp âm tiếng gốc")
+        title = QLabel("Lọc tiếng gốc clip")
         title.setObjectName("featureTitle")
         self.denoise_new = QLabel("MỚI")
         self.denoise_new.setObjectName("newTag")
@@ -1964,11 +1965,12 @@ class VideoTab(QWidget):
         self._apply_arranged(new, infos, "Đã chép thứ tự trộn vào bảng")
 
     # ---------- dải Sẵn sàng + tự áp mẫu bảng ----------
-    def set_ready(self, html: str, add_text: str = "Thêm vào hàng đợi", line: str = "") -> None:
+    def set_ready(self, html: str, add_text: str = "Thêm vào hàng đợi", line: str = "", warn: bool = False) -> None:
         """Tóm tắt video sẽ xuất (cửa sổ chính tính) → dòng trạng thái "✓ Sẵn sàng · …" một dòng (dài thì cắt bằng …).
         `line`: chữ gọn cho dòng (điều quan trọng trước); `html`: đầy đủ, hiện khi rê chuột. Rỗng = chưa tính xong."""
         self._ready_html = html
         self._ready_line = line
+        self._ready_warn = warn  # vẫn xuất được nhưng thiếu một việc (vd chưa chọn thư mục lưu): tông cảnh báo
         if html:
             self._problem = ""
         self.ready_add.setText(add_text)
@@ -1979,6 +1981,13 @@ class VideoTab(QWidget):
         self._problem = text
         self._render_status()
 
+    _ADD_TIP = "Thêm video này vào hàng đợi xuất (trang Hàng đợi chạy lần lượt)"
+
+    def _paint_status_icon(self) -> None:
+        if self._status_ic:
+            ic, tone = self._status_ic
+            self.status_icon.setPixmap(icons.pixmap(ic, 14, "success_text" if tone == "ok" else "warn_text"))
+
     def _render_status(self) -> None:
         tone, text, tip, ic = "", "", "", ""
         if self._problem:
@@ -1987,16 +1996,19 @@ class VideoTab(QWidget):
             tip = w.plain_text(self._ready_html)
             text = " ".join((self._ready_line or tip).split())
             text = re.sub(r"^Sẵn sàng\s*:\s*", "Sẵn sàng · ", text)
-            if not self.reshuffle_btn.isHidden():  # đang trộn ngẫu nhiên
+            if not self.reshuffle_btn.isHidden() and "Ngẫu nhiên" not in text:  # đang trộn ngẫu nhiên
                 text, n = re.subn(r"số mầm (\d+)", r"Ngẫu nhiên (mầm \1)", text)
                 if not n:
                     text += " · Ngẫu nhiên"
-            tone, ic = "ok", "check"
+            tone, ic = ("warn", "info") if self._ready_warn else ("ok", "check")
         self.status_text.set_full_text(text, tip if tip and tip != text else "")
         self.status_icon.setVisible(bool(ic))
-        if ic and self.status_icon.property("ic") != (ic, tone):
-            self.status_icon.setProperty("ic", (ic, tone))
-            icons.bind(self.status_icon, ic, 14, "success_text" if tone == "ok" else "warn_text")
+        if ic and self._status_ic != (ic, tone):
+            self._status_ic = (ic, tone)
+            self._paint_status_icon()
+        # có vấn đề thì chưa thêm được vào hàng đợi: khoá nút, chú thích nói lý do
+        self.ready_add.setEnabled(not self._problem)
+        self.ready_add.setToolTip(self._problem or self._ADD_TIP)
         if self.status_line.property("tone") != tone:
             theme.tag(self.status_line, tone=tone)
             theme.tag(self.status_text, tone=tone)
