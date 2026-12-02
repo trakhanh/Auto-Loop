@@ -109,7 +109,7 @@ class UndoStep:
     pairs: list[tuple[Path, Path]] = field(default_factory=list)
     notes: dict[str, str] = field(default_factory=dict)
     scene: int | None = None
-    kind: str = "trash"  # "trash" | "keep" | "skip"
+    kind: str = "trash"  # "trash" (loại ở thẻ Lọc) | "review" (chuyển ở thẻ Xem lại) | "keep" | "skip"
 
 
 class UndoStack:

@@ -1423,12 +1423,28 @@ class CullPage(QWidget):
             o = o.parentWidget()
         return True
 
+    def _in_note(self, obj) -> bool:
+        """`obj` là ô ghi chú của thẻ Xem lại (hoặc nằm trong nó): chỉ ô này được ← → / Esc / Ctrl+S khi đang gõ."""
+        note = self.review.note_edit
+        o = obj
+        while o is not None:
+            if o is note:
+                return True
+            o = o.parentWidget() if isinstance(o, QWidget) else None
+        return False
+
     def eventFilter(self, obj, ev) -> bool:  # noqa: N802
         t = ev.type()
         if t != QEvent.Type.KeyPress and t != QEvent.Type.ShortcutOverride:
             return False
         if self._filtering or not self._accepts_keys(obj):
             return False
+        # ô chữ khác (không phải ô ghi chú Xem lại): phím chạy bình thường trong ô đó — kể cả phím ô đó bỏ qua và
+        # Qt chuyển lên widget cha (vd Esc trong ô một dòng), nên xét cả ô đang giữ tiêu điểm
+        fw = QApplication.focusWidget()
+        for o in (obj, fw if fw is not None and fw.window() is self.window() else None):
+            if o is not None and is_typing(o) and not self._in_note(o):
+                return False
         act = self._key_action(ev, is_typing(obj))
         if act is None:
             return False

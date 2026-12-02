@@ -532,8 +532,8 @@ class ReviewView(QWidget):
                                                        "Vẫn lấy lại được bằng Ctrl+Z."):
             return
         self.save_note(quiet=True)  # ghi chú đang gõ dở đi theo file vào bước hoàn tác
-        self.host.review_trash(p)  # → trang quét lại và gọi refresh(): sang file ở cùng vị trí
-        self.refresh()
+        if not self.host.review_trash(p):  # chuyển được: trang đã quét lại và gọi refresh() (sang file cùng vị trí)
+            self.refresh()
 
     # ================================================================ nhả / rời thẻ
     def release(self) -> bool:

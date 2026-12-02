@@ -309,6 +309,48 @@ def test_keys_in_note(page, folder, monkeypatch):
     assert rv.mode() == "grid"
 
 
+def test_other_text_field_keeps_its_keys(page, folder):
+    """Ô chữ khác ô ghi chú (vd ô tìm của cửa sổ): ← → / Esc / Ctrl+S là phím của ô đó, không đổi file / về lưới."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QLineEdit
+    rv = open_review(page)
+    rv.open_index(1)
+    pump(0.1)
+    field = QLineEdit(page)
+    field.setGeometry(0, 0, 160, 24)
+    field.show()
+    field.setFocus()
+    pump(0.05)
+    QTest.keyClicks(field, "abc")
+    rv.note_edit.setPlainText("chưa lưu")
+    for k in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Escape):
+        key(field, k)
+    key(field, Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier)
+    assert rv.mode() == "preview" and rv.current().name == "1_b.png"
+    assert field.cursorPosition() == 3 and field.text() == "abc"  # ← → đã chạy trong ô (← rồi →)
+    assert "1_b.png" not in notes_of(folder)  # Ctrl+S trong ô khác không lưu ghi chú
+    field.deleteLater()
+
+
+def test_delete_refreshes_once(page, folder, monkeypatch):
+    rv = open_review(page)
+    rv.open_index(0)
+    pump(0.1)
+    answer(monkeypatch, True)
+    calls = []
+    orig = rv.refresh
+    monkeypatch.setattr(rv, "refresh", lambda *a, **k: (calls.append(1), orig(*a, **k)))
+    rv.delete_current()
+    pump(0.1)
+    assert trashed(folder) == ["1_a.png"] and rv.current().name == "1_b.png"
+    assert len(calls) == 1  # trang quét lại một lần, Xem lại không làm mới lần hai
+    calls.clear()
+    monkeypatch.setattr(page, "review_trash", lambda p: False)  # chuyển không được: Xem lại tự làm mới
+    rv.delete_current()
+    assert len(calls) == 1 and trashed(folder) == ["1_a.png"]
+
+
 # ---------- xuất ----------
 def test_export_report_and_kept(page, folder, tmp_path, monkeypatch):
     page.grid_trash(2)  # loại 1_c.png
