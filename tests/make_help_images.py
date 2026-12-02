@@ -345,7 +345,20 @@ shoot(win, [(pv.view, 1), (pv.play_btn, 2), (pv.back_btn, 3), (pv.slider, 4), (h
 win.go_to(3)
 wait(2.5)
 sp = win.settings_page
-boxes = [b for b in sp.findChildren(QGroupBox) if b.title().startswith(("Thông số", "FFmpeg"))]
+for _ in range(80):  # thông số FFmpeg đọc ở luồng nền
+    if getattr(getattr(sp, "accel", None), "ffmpeg_path", ""):
+        break
+    wait(0.25)
+# ảnh không lộ thư mục của máy chụp (C:\Users\<tên>\…): dòng đường dẫn FFmpeg ghi chỗ cài app thông thường
+FF_SHOW = r"C:\Program Files\KT Loop Station\ffmpeg\bin\ffmpeg.exe"
+real_ff = getattr(getattr(sp, "accel", None), "ffmpeg_path", "")
+from loopstation.ui.widgets import ElidedLabel  # noqa: E402
+for lab in sp.findChildren(ElidedLabel):
+    if real_ff and lab.toolTip() == real_ff:
+        lab.set_full_text(FF_SHOW, FF_SHOW)
+        lab.setToolTip(FF_SHOW)
+wait(0.3)
+boxes =[b for b in sp.findChildren(QGroupBox) if b.title().startswith(("Thông số", "FFmpeg"))]
 shoot(win, [(b, k + 1) for k, b in enumerate(boxes)] + [(sp.mode_box, len(boxes) + 1)], "settings")
 
 

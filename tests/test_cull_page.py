@@ -455,6 +455,28 @@ def test_keys_ignored_while_typing(page, folder):
     assert not page.script_edit.hasFocus()
 
 
+def test_esc_in_script_then_keys_work(page, folder):
+    """Hướng dẫn hứa: Esc trong ô kịch bản là thôi gõ, phím 1–5 dùng được ngay (kể cả sau khi lọc phím chỉ coi ô ghi
+    chú Xem lại là "đang gõ")."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+    page.jump_to(2)
+    pump(0.3)
+    assert page.view() == "pair"
+    page.script_edit.setFocus()
+    pump(0.05)
+    QTest.keyClick(page.script_edit, Qt.Key.Key_1)  # đang gõ: là chữ, không loại
+    pump(0.1)
+    assert trashed(folder) == ["4_old.png"]
+    QTest.keyClick(page.script_edit, Qt.Key.Key_Escape)
+    pump(0.05)
+    assert not page.script_edit.hasFocus()
+    target = QApplication.focusWidget() or page
+    key(target, Qt.Key.Key_1)  # 1 = Giữ trái → bản phải vào rác
+    assert sorted(trashed(folder)) == ["2_b.png", "4_old.png"]
+
+
 def test_space_plays_both_videos(page):
     from PySide6.QtCore import Qt
     page.jump_to(3)
