@@ -66,3 +66,11 @@ def test_scan_recursive_deterministic_same_name(tmp_path):
         (tmp_path / d / "1_x.mp4").write_bytes(b"x")
     got = sc.scan(tmp_path, recursive=True)
     assert [p.parent.name for p in got] == ["a", "B"]
+
+
+def test_huge_scene_numbers_are_capped():
+    # tên kiểu ngày giờ (20231105_123456.jpg) cho "số cảnh" rất lớn: không dựng range tới số đó
+    assert sc.SCENE_MAX == 9999
+    assert sc.expected_scenes(3, 20231105, None) == sc.SCENE_MAX
+    assert sc.expected_scenes(3, 2, 1733123456) == sc.SCENE_MAX
+    assert len(sc.missing_scenes({1}, 1733123456)) == sc.SCENE_MAX - 1

@@ -80,8 +80,10 @@ def move_to_trash(folder: Path, files: list[Path], retries: int = 10,
     return done
 
 
-def restore(pairs) -> tuple[list[Path], list[str]]:
-    """Trả file về chỗ cũ. Chỗ cũ đã có file thì đặt "tên (2).ext". Trả (đã trả, lỗi)."""
+def restore(pairs, retries: int = 10, delay: float = 0.1) -> tuple[list[Path], list[str]]:
+    """Trả file về chỗ cũ. Chỗ cũ đã có file thì đặt "tên (2).ext". Trả (đã trả, lỗi).
+
+    os.rename (cùng ổ, không chép), thử lại khi PermissionError như move_to_trash; không bao giờ chép rồi xoá."""
     ok: list[Path] = []
     errs: list[str] = []
     for orig, trashed in pairs:
@@ -97,7 +99,14 @@ def restore(pairs) -> tuple[list[Path], list[str]]:
                 while (orig.parent / f"{orig.stem} ({n}){orig.suffix}").exists():
                     n += 1
                 dest = orig.parent / f"{orig.stem} ({n}){orig.suffix}"
-            shutil.move(str(trashed), str(dest))
+            for attempt in range(max(1, retries)):
+                try:
+                    os.rename(trashed, dest)  # Windows không ghi đè
+                    break
+                except PermissionError:
+                    if attempt >= retries - 1:
+                        raise
+                    time.sleep(delay)
             ok.append(dest)
         except OSError as e:
             errs.append(f"{trashed.name}: {e}")

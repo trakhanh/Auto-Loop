@@ -418,3 +418,52 @@ def test_sidebar_and_home(env, tmp_path):
         win.close()
         mp.undo()
         pump(0.1)
+
+
+# ---------- vòng sửa cuối (trước phát hành) ----------
+def test_set_files_reports_lost_overrides(page, folder):
+    notices = []
+    page.notice.connect(lambda t, k: notices.append((t, k)))
+    page.set_override(folder / "x.png", "Tên riêng")
+    assert page._overrides
+    page.set_files([folder / "5_TakeA.mp4", folder / "7_fly.png"], mode="scene")
+    assert ("Danh sách cũ (có 1 tên gõ tay) đã được thay bằng file từ Lọc hình", "warn") in notices
+    assert "1 tên gõ tay" in page.log.toPlainText()
+    notices.clear()
+    page.set_files([folder / "5_TakeA.mp4"], mode="scene")  # không có tên gõ tay: không báo
+    assert not any("tên gõ tay" in t for t, _ in notices)
+
+
+def test_scene_gap_hint(page, folder):
+    # 5, 7 (thiếu 6): cảnh 7 bị dồn thành 02
+    hint = page.gap_hint()
+    assert "Cảnh 6 không có file được chọn" in hint and "cảnh 7 sẽ thành 02" in hint
+    assert "Bắt đầu từ" in hint
+    page.start_spin.setValue(5)
+    assert "cảnh 7 sẽ thành 06" in page.gap_hint()
+    page.digits_box.setCurrentIndex(page.digits_box.findData(3))
+    assert "cảnh 7 sẽ thành 006" in page.gap_hint()
+    page.mode_box.setCurrentIndex(page.mode_box.findData("each"))  # mỗi file một số: không nói chỗ hở
+    assert page.gap_hint() == ""
+    page.mode_box.setCurrentIndex(page.mode_box.findData("scene"))
+    it = next(it for it in items(page) if it.text(0) == "7_fly.png")
+    from PySide6.QtCore import Qt
+    it.setCheckState(0, Qt.CheckState.Unchecked)  # bỏ tick cảnh 7: không còn chỗ hở
+    assert page.gap_hint() == ""
+    (folder / "1_a.png").write_bytes(b"")
+    (folder / "4_a.png").write_bytes(b"")
+    page.set_files([folder / "1_a.png", folder / "4_a.png"], mode="scene")
+    assert "Cảnh 2–3 không có file được chọn — cảnh 4 sẽ thành" in page.gap_hint()
+
+
+def test_renamed_signal_lists_folders(page, folder, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    import loopstation.ui.rename_page as rp
+    got = []
+    page.renamed.connect(lambda folders: got.append(set(folders)))
+    monkeypatch.setattr(rp, "confirm_rename", lambda *a: True)
+    page.run()
+    assert got == [{folder}]
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes))
+    page.undo()
+    assert got == [{folder}, {folder}]

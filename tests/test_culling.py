@@ -189,3 +189,41 @@ def test_notes_compat_and_rename(tmp_path):
     cu.save_notes(tmp_path, {"a": "  ", "b": ""})
     assert not f.exists()
     assert cu.load_notes(tmp_path) == {}
+
+
+def test_restore_uses_rename_and_retries_when_locked(tmp_path, monkeypatch):
+    import shutil
+    real = os.rename
+    f = _mk(tmp_path, "1_a.mp4", b"data")
+    pairs = cu.move_to_trash(tmp_path, [f])
+    n = {"c": 0}
+
+    def flaky(src, dst):
+        n["c"] += 1
+        if n["c"] <= 2:
+            raise PermissionError("locked")
+        return real(src, dst)
+
+    def no_copy(*_a, **_k):
+        raise AssertionError("restore không được chép")
+
+    monkeypatch.setattr(shutil, "move", no_copy)
+    monkeypatch.setattr(shutil, "copy2", no_copy)
+    monkeypatch.setattr(os, "rename", flaky)
+    done, errs = cu.restore(pairs, retries=10, delay=0)
+    assert errs == [] and n["c"] == 3
+    assert done == [f] and f.read_bytes() == b"data" and cu.trash_stats(tmp_path) == (0, 0)
+
+
+def test_restore_always_locked_reports_and_keeps_file_in_trash(tmp_path, monkeypatch):
+    f = _mk(tmp_path, "1_a.mp4", b"data")
+    pairs = cu.move_to_trash(tmp_path, [f])
+
+    def always(src, dst):
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(os, "rename", always)
+    done, errs = cu.restore(pairs, retries=3, delay=0)
+    assert done == [] and len(errs) == 1 and "1_a.mp4" in errs[0]
+    assert not f.exists()  # không có bản chép dở ở chỗ cũ
+    assert pairs[0][1].exists() and pairs[0][1].read_bytes() == b"data"

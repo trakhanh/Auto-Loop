@@ -10,6 +10,9 @@ IMAGE_EXTS = frozenset({".jpg", ".jpeg", ".png"})
 MEDIA_EXTS = VIDEO_EXTS | IMAGE_EXTS
 
 SCENE_RE = re.compile(r"^(\d+)([_\-])")
+# Số cảnh lớn nhất được kiểm tra "Thiếu". Tên kiểu 20231105_123456.jpg / 1733123456_x.mp4 cho "số cảnh" rất lớn: vẫn là
+# một nhóm riêng, nhưng không dựng range(1, số đó) (treo / hết bộ nhớ).
+SCENE_MAX = 9999
 _NUM_RE = re.compile(r"(\d+)")
 
 
@@ -87,9 +90,10 @@ def parse_script(text: str) -> list[str]:
 
 
 def expected_scenes(script_count: int, detected_max: int, manual: int | None) -> int:
+    """Số cảnh cần kiểm tra (không quá SCENE_MAX)."""
     base = script_count if manual is None else manual
-    return max(base, detected_max)
+    return min(max(base, detected_max), SCENE_MAX)
 
 
 def missing_scenes(present: set[int], expected: int) -> list[int]:
-    return [n for n in range(1, expected + 1) if n not in present]
+    return [n for n in range(1, min(expected, SCENE_MAX) + 1) if n not in present]

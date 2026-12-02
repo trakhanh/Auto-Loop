@@ -13,6 +13,7 @@ Xem docs/superpowers/specs/2026-12-02-loc-hinh-doi-ten-design.md mục 3, 4, 6. 
 media (ô lưới, cặp 1-vs-1, ảnh bìa) ở cull_media.py."""
 from __future__ import annotations
 
+import os
 from datetime import datetime
 from pathlib import Path
 
@@ -24,7 +25,7 @@ from PySide6.QtWidgets import (
     QSpinBox, QStackedWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
-from ..core import culling, scenes
+from ..core import culling, renamer, scenes
 from . import icons, theme
 from . import widgets as w
 from .cull_media import SPEEDS, GridTile, KeyButton, PairView, PosterLoader, fmt_mb
@@ -50,12 +51,39 @@ RELEASE_MS = 100  # chờ Windows nhả file sau khi dừng trình phát
 POSTER_WAIT_MS = 2000  # chờ tối đa FFmpeg đọc xong ảnh bìa của file sắp loại
 SCRIPT_DEBOUNCE_MS = 250
 SCENE_ROLE = Qt.ItemDataRole.UserRole
+SCENE_MAX = scenes.SCENE_MAX  # số cảnh lớn hơn: vẫn là một nhóm riêng nhưng không kiểm tra Thiếu
+BIG_SCENE_NOTE = f"Số cảnh trên {SCENE_MAX} không được kiểm tra Thiếu"
+RENAMED_NOTE = ("Đã đổi tên trong thư mục này — các bước hoàn tác lọc trước đó đã bỏ (file đã loại vẫn ở "
+                f"{culling.TRASH_DIR})")
+NO_BIN_NOTE = ("Ổ này không có Thùng rác Windows nên app không dọn rác tạm ở đây (để không xoá hẳn file). Bạn mở thư "
+               "mục rác và tự xử lý.")
+DRIVE_FIXED, DRIVE_REMOVABLE, DRIVE_REMOTE = 3, 2, 4
 STATUS_TONE = {"done": "success_text", "active": "accent_text", "pending": "text_2", "missing": "danger_text",
                "discarded": "warn_text"}
 
 
 def _speed_label(v: float) -> str:
     return f"{v:g}".replace(".", ",") + "×"
+
+
+def drive_type(path) -> int:
+    """Loại ổ chứa `path` (GetDriveTypeW): 2 = ổ rời (USB), 3 = ổ cứng, 4 = ổ mạng… Đường dẫn mạng \\\\máy\\… luôn là ổ
+    mạng. Không phải Windows thì coi như ổ cứng. Test thay hàm này để giả lập USB / ổ mạng."""
+    full = os.path.abspath(str(path))
+    if full.startswith(("\\\\", "//")):
+        return DRIVE_REMOTE
+    drive = os.path.splitdrive(full)[0]
+    try:
+        import ctypes
+        return int(ctypes.windll.kernel32.GetDriveTypeW(drive + "\\"))
+    except (AttributeError, OSError):
+        return DRIVE_FIXED
+
+
+def has_recycle_bin(path) -> bool:
+    """Chỉ ổ cứng (cả ổ cứng gắn ngoài) mới có Thùng rác Windows. Ổ USB, ổ mạng, ổ CD, ổ RAM, ổ không rõ:
+    QFile.moveToTrash có thể xoá hẳn — không dùng."""
+    return drive_type(path) == DRIVE_FIXED
 
 
 def _to_os_trash(p: Path) -> bool:
@@ -103,6 +131,7 @@ class CullPage(QWidget):
         self._filtering = False
         self._stale = False
         self._review_focus: Path | None = None  # file thẻ Xem lại cần tới sau lần quét kế tiếp (vd vừa hoàn tác)
+        self._pending_notice: tuple[str, str] | None = None  # báo khi quay lại trang (vd đã đổi tên ở trang Đổi tên)
         self.loader = PosterLoader(self)
         self._script_timer = QTimer(self)
         self._script_timer.setSingleShot(True)
@@ -444,7 +473,7 @@ class CullPage(QWidget):
         self.count_mode_box = Segmented(COUNT_MODES, "auto", COUNT_TIPS)
         self.count_mode_box.currentIndexChanged.connect(self._count_mode_changed)
         self.count_spin = QSpinBox()
-        self.count_spin.setRange(1, 9999)
+        self.count_spin.setRange(1, SCENE_MAX)
         self.count_spin.setMinimumWidth(theme.px(80))
         self.count_spin.setToolTip("Tổng số cảnh (Nhập tay) — cảnh không có file sẽ hiện Thiếu")
         self.count_spin.valueChanged.connect(self._count_changed)
@@ -715,11 +744,17 @@ class CullPage(QWidget):
         self._release_all()
         self._clear_tiles()
         self._folder = p
-        self.settings.setValue("cull/last_folder", str(p))
         self.undo_stack.clear()
         self._offset, self._force_pair = 0, False
         self.folder_label.set_full_text(str(p), str(p))
+        fixed = renamer.recover_leftovers(p)  # app tắt giữa hai bước đổi tên: trả file kẹt tên tạm về tên cũ
         self.rescan()
+        # nhớ thư mục sau khi quét xong: thư mục làm hỏng lần quét không bị mở lại mỗi lần vào trang
+        self.settings.setValue("cull/last_folder", str(p))
+        if fixed:
+            self.notice.emit(f"Đã khôi phục {len(fixed)} file bị kẹt tên tạm", "warn")
+        elif self._big_scenes():
+            self.notice.emit(BIG_SCENE_NOTE + " (tên kiểu ngày giờ, vd 20231105_…)", "info")
 
     def rescan(self) -> None:
         """Quét lại thư mục, đọc lại tiến độ, nhảy tới cảnh còn cần lọc đầu tiên."""
@@ -739,7 +774,11 @@ class CullPage(QWidget):
         self._trash_n, self._trash_bytes = culling.trash_stats(self._folder) if self._folder is not None else (0, 0)
 
     def _detected_max(self) -> int:
-        return max(self._groups) if self._groups else 0
+        """Số cảnh lớn nhất trong tên file, không tính số trên SCENE_MAX (tên kiểu ngày giờ)."""
+        return max((n for n in self._groups if n <= SCENE_MAX), default=0)
+
+    def _big_scenes(self) -> list[int]:
+        return [n for n in self._groups if n > SCENE_MAX]
 
     def _open_scenes(self) -> list[int]:
         return [n for n, fs in self._groups.items() if culling.scene_open(len(fs), self._progress.get(n))]
@@ -790,11 +829,24 @@ class CullPage(QWidget):
             self.jump_to(int(n))
 
     def go_rename(self) -> None:
+        """Sang Đổi tên với các file đang có. Trước đó nhả hết file: dừng trình phát, nhả nguồn, huỷ ảnh bìa đang xếp
+        hàng và chờ ảnh bìa đang làm (FFmpeg đang mở file) — để lần đổi tên đầu tiên không gặp "file đang mở"."""
+        if self._busy:
+            return
         files = scenes.scan(self._folder) if self._folder is not None else []
         if not files:
             self.notice.emit("Chưa có file ảnh / video nào để đổi tên — mở thư mục trước", "info")
             return
-        self._pause_all()
+        self.review.save_note(quiet=True)  # ghi chú đang gõ theo tên cũ: ghi trước khi tên có thể đổi
+        held = self._release_all()
+        if held or self._tiles or self._pair_paths:
+            self._clear_tiles()
+            self._pair_paths = None
+            self._stale = True  # quay lại trang thì nạp lại cặp / lưới
+        self.loader.cancel_pending()
+        if held:
+            self._settle(RELEASE_MS)
+        self._wait_posters(files)
         self.renameRequested.emit(files)
 
     # ================================================================ hiển thị
@@ -931,7 +983,8 @@ class CullPage(QWidget):
         return "Thiếu"
 
     def _scene_numbers(self) -> list[int]:
-        top = max(self.expected(), self._detected_max())
+        """Cảnh 1 → số cảnh cần kiểm tra (tối đa SCENE_MAX), cộng mọi nhóm đang có (kể cả số trên SCENE_MAX)."""
+        top = min(max(self.expected(), self._detected_max()), SCENE_MAX)
         return sorted(set(range(1, top + 1)) | set(self._groups))
 
     def scene_rows(self) -> list[tuple[int, str, str]]:
@@ -981,6 +1034,8 @@ class CullPage(QWidget):
             hint = f"Kiểm tra đến Cảnh {self.expected()} · kịch bản {s} dòng, file tới cảnh {d}"
         else:
             hint = "Dán kịch bản hoặc mở thư mục để biết số cảnh."
+        if self._big_scenes():
+            hint += f" {BIG_SCENE_NOTE}."
         self.count_hint.setText(hint)
         # tiến độ + rác
         total = len(self._groups)
@@ -1272,6 +1327,12 @@ class CullPage(QWidget):
         if not n:
             self.notice.emit("Thư mục rác đang trống", "info")
             return
+        if not has_recycle_bin(self._folder):
+            # QFile.moveToTrash trên ổ USB / ổ mạng có thể xoá hẳn mà không báo: không bao giờ dọn ở đây
+            self.notice.emit(NO_BIN_NOTE, "warn")
+            if self._refuse_empty(NO_BIN_NOTE):
+                w.open_with_default_app(str(culling.trash_dir(self._folder)))
+            return
         if not self._ask("Dọn rác tạm", f"Đưa {n} file ({fmt_mb(size)}) vào Thùng rác Windows?\nSau đó không hoàn tác "
                                         "được trong app, vẫn khôi phục được từ Thùng rác."):
             return
@@ -1289,6 +1350,40 @@ class CullPage(QWidget):
         self._refresh_head()
         if self._view == "done":
             self._fill_done()
+
+    def _refuse_empty(self, text: str) -> bool:
+        """Báo không dọn rác tạm được ở ổ này. Trả True nếu người dùng bấm "Mở thư mục rác"."""
+        box = QMessageBox(QMessageBox.Icon.Warning, "Dọn rác tạm", text, QMessageBox.StandardButton.NoButton, self)
+        open_btn = box.addButton("Mở thư mục rác", QMessageBox.ButtonRole.ActionRole)
+        close_btn = box.addButton("Đóng", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(close_btn)
+        box.exec()
+        clicked = box.clickedButton() is open_btn
+        box.deleteLater()
+        return clicked
+
+    def renamed_here(self, folders) -> bool:
+        """Trang Đổi tên vừa đổi / hoàn tác tên file trong `folders`: thư mục đang lọc nằm trong đó thì bỏ ngăn hoàn tác
+        (các bước giữ tên cũ — Ctrl+Z có thể trả bản cũ vào cảnh đã đánh số lại) và báo khi quay lại trang."""
+        if self._folder is None:
+            return False
+        mine = os.path.normcase(os.path.abspath(str(self._folder)))
+        if not any(os.path.normcase(os.path.abspath(str(f))) == mine for f in folders):
+            return False
+        had = len(self.undo_stack) > 0
+        self.undo_stack.clear()
+        self._refresh_head()
+        self._refresh_side()
+        if had:
+            self._pending_notice = (RENAMED_NOTE, "warn")
+            if self.isVisible():
+                self._flush_notice()
+        return True
+
+    def _flush_notice(self) -> None:
+        note, self._pending_notice = self._pending_notice, None
+        if note is not None:
+            self.notice.emit(*note)
 
     # ================================================================ xuất
     def export_report(self) -> Path | None:
@@ -1510,6 +1605,7 @@ class CullPage(QWidget):
         """Mở trang: lần đầu mở lại thư mục gần nhất (nếu còn); sau đó đọc lại thư mục (có thể vừa đổi tên ở ngoài)."""
         if self._busy:
             return
+        self._flush_notice()
         if self._folder is None:
             last = str(self.settings.value("cull/last_folder", "") or "")
             if last and Path(last).is_dir():

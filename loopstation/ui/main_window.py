@@ -284,6 +284,8 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(rp)  # chỉ số RENAME_PAGE
         self.pages = (*self.pages, self.rename_page)
         self.rename_page.notice.connect(lambda text, kind: self.notify(text, kind, 5000))
+        # đổi tên trong thư mục đang lọc: ngăn hoàn tác của Lọc hình mang tên cũ → bỏ (báo khi quay lại Lọc hình)
+        self.rename_page.renamed.connect(self.cull_page.renamed_here)
         self.home.cards["rename"].new_tag.setVisible(str(self.settings.value("new/rename_seen", "")) != "1")
         self.guide = StepGuide()
         self.guide.goTo.connect(self.go_to)

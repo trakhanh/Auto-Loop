@@ -179,6 +179,7 @@ class _DelKey(QObject):
 class RenamePage(QWidget):
     notice = Signal(str, str)  # (văn bản, "ok" | "info" | "warn")
     busyChanged = Signal(bool)
+    renamed = Signal(object)  # set[Path] thư mục vừa có file đổi tên (đổi / hoàn tác) — Lọc hình bỏ ngăn hoàn tác
 
     def __init__(self, settings: QSettings, parent=None):
         super().__init__(parent)
@@ -398,6 +399,11 @@ class RenamePage(QWidget):
         self.example_label = w.muted("")  # ví dụ lấy từ file thật đầu tiên
         self.example_label.setTextFormat(Qt.TextFormat.PlainText)
         v.addWidget(self.example_label)
+        self.gap_label = w.muted("")  # Theo cảnh: số cảnh có chỗ hở → các cảnh sau bị dồn số
+        self.gap_label.setTextFormat(Qt.TextFormat.PlainText)
+        theme.tag(self.gap_label, tone="warn")
+        self.gap_label.hide()
+        v.addWidget(self.gap_label)
 
         self._section(v, "Mẫu tên")
         self.template_edit = QLineEdit()
@@ -607,7 +613,12 @@ class RenamePage(QWidget):
         trên đĩa và không ghi đè cách đánh số người dùng đã nhớ."""
         if self._busy:
             return
+        typed = len(self._overrides)
         self._clear()
+        if typed:  # không bỏ âm thầm tên người dùng đã gõ
+            msg = f"Danh sách cũ (có {typed} tên gõ tay) đã được thay bằng file từ Lọc hình"
+            self._log(msg)
+            self.notice.emit(msg, "warn")
         if mode in dict(MODES):
             self._loading = True
             self.mode_box.setCurrentIndex(self.mode_box.findData(mode))
@@ -835,6 +846,34 @@ class RenamePage(QWidget):
         loose = sum(1 for p in self._files if scenes.scene_of(p.name) is None)
         self.no_scene_wrap.setVisible(mode == "scene" and loose > 0)
         self.no_scene_label.setText(f"File không có số cảnh ({loose} file)")
+        gap = self._gap_text() if mode == "scene" else ""
+        self.gap_label.setText(gap)
+        self.gap_label.setVisible(bool(gap))
+
+    def gap_hint(self) -> str:
+        return self.gap_label.text() if self.gap_label.isVisibleTo(self) else ""
+
+    def _gap_text(self) -> str:
+        """Theo cảnh: số cảnh của các file được chọn có chỗ hở (vd 1, 2, 4) thì cảnh sau chỗ hở bị dồn số (4 → 03).
+        Chỉ nói chỗ hở đầu tiên; không có chỗ hở thì "". Mỗi thư mục đánh số riêng."""
+        by_dir: dict[str, set[int]] = {}
+        for p in self._files:
+            if p not in self._enabled:
+                continue
+            sc = scenes.scene_of(p.name)
+            if sc is not None:
+                by_dir.setdefault(self._key(p.parent), set()).add(sc)
+        start, digits = self.start_spin.value(), int(self.digits_box.currentData() or 2)
+        for nums in by_dir.values():
+            order = sorted(nums)
+            for k in range(1, len(order)):
+                a, b = order[k - 1], order[k]
+                if b > a + 1:
+                    gap = f"Cảnh {a + 1}" if b == a + 2 else f"Cảnh {a + 1}–{b - 1}"
+                    new = f"{start + k:0{digits}d}"
+                    return (f"{gap} không có file được chọn — cảnh {b} sẽ thành {new} (muốn giữ đúng số cảnh: đặt "
+                            "Bắt đầu từ = số cảnh đầu và đánh số tay)")
+        return ""
 
     def _example(self, mode: str) -> str:
         """"5_TakeA, 5_TakeB → 01_TakeA, 01_TakeB" từ file thật đầu tiên (theo cảnh: hai file cùng cảnh nếu có)."""
@@ -896,6 +935,7 @@ class RenamePage(QWidget):
         finally:
             QApplication.restoreOverrideCursor()
             self._set_busy(False)
+        self._announce(res)  # trước khi dựng lại bảng: ngăn hoàn tác của Lọc hình bỏ ngay cả khi bước sau lỗi
         self._after(res, "Đã đổi tên")
 
     def _undo_key(self) -> None:
@@ -927,7 +967,14 @@ class RenamePage(QWidget):
         finally:
             QApplication.restoreOverrideCursor()
             self._set_busy(False)
+        self._announce(res)  # trước khi dựng lại bảng: ngăn hoàn tác của Lọc hình bỏ ngay cả khi bước sau lỗi
         self._after(res, "Đã trả về tên cũ")
+
+    def _announce(self, res) -> None:
+        """Báo các thư mục vừa có file đổi tên (Lọc hình bỏ các bước hoàn tác mang tên cũ)."""
+        folders = {Path(p).parent for pair in res.done for p in pair}
+        if folders:
+            self.renamed.emit(folders)
 
     @staticmethod
     def _batch_info(batch: dict) -> tuple[int, str, str]:

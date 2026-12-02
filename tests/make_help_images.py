@@ -358,7 +358,7 @@ for lab in sp.findChildren(ElidedLabel):
         lab.set_full_text(FF_SHOW, FF_SHOW)
         lab.setToolTip(FF_SHOW)
 wait(0.3)
-boxes =[b for b in sp.findChildren(QGroupBox) if b.title().startswith(("Thông số", "FFmpeg"))]
+boxes = [b for b in sp.findChildren(QGroupBox) if b.title().startswith(("Thông số", "FFmpeg"))]
 shoot(win, [(b, k + 1) for k, b in enumerate(boxes)] + [(sp.mode_box, len(boxes) + 1)], "settings")
 
 

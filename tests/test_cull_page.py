@@ -884,3 +884,212 @@ def test_short_clip_waits_with_real_players(env, tmp_path):
         pv.release()
         pv.deleteLater()
         pump(0.05)
+
+
+# ---------- vòng sửa cuối (trước phát hành) ----------
+def test_date_named_files_open_fast_and_capped(env, tmp_path):
+    """Tên kiểu ngày giờ (20231105_a.png) không được dựng hàng chục triệu dòng "Thiếu" (treo / hết bộ nhớ). Thư mục
+    nhớ sau khi quét xong; mở lại trang vẫn mở được."""
+    from loopstation.ui import cull_page
+    d = tmp_path / "dates"
+    d.mkdir()
+    for n in ("20231105_a.png", "20231105_b.png", "1_x.png"):
+        png(d / n, (120, 60, 30))
+    s = settings(tmp_path)
+    p = new_page(s)
+    notices = []
+    p.notice.connect(lambda t, k: notices.append(t))
+    try:
+        t = time.time()
+        p.open_folder(str(d))
+        pump(0.1)
+        assert time.time() - t < 2.0
+        rows = p.scene_rows()
+        assert len(rows) <= cull_page.SCENE_MAX + len(p.scenes())
+        nums = [r[0] for r in rows]
+        assert 20231105 in nums and nums == sorted(nums) and max(n for n in nums if n != 20231105) <= 4
+        assert p.expected() <= cull_page.SCENE_MAX and p.count_spin.maximum() == cull_page.SCENE_MAX
+        assert cull_page.BIG_SCENE_NOTE in p.count_hint.text()
+        assert any(cull_page.BIG_SCENE_NOTE in n for n in notices)
+        assert p.current_scene() == 20231105  # nhóm số lớn vẫn lọc được như một cảnh
+        assert s.value("cull/last_folder") == str(d)
+        path = p.export_report()
+        assert path is not None and "20231105_a.png" in path.read_text(encoding="utf-8")
+        p.set_count(cull_page.SCENE_MAX + 50)  # ô số không cho vượt SCENE_MAX
+        assert p.count_spin.value() == cull_page.SCENE_MAX and p.expected() == cull_page.SCENE_MAX
+        p.set_count_mode("auto")
+    finally:
+        close_page(p)
+    p2 = new_page(s)  # mở lại trang: mở lại thư mục đã nhớ, vẫn nhanh
+    try:
+        t = time.time()
+        p2.shown()
+        pump(0.1)
+        assert time.time() - t < 2.0 and p2.folder() == d and 20231105 in p2.scenes()
+    finally:
+        close_page(p2)
+
+
+def test_last_folder_saved_only_after_scan(env, tmp_path, monkeypatch):
+    from loopstation.ui.cull_page import CullPage
+    d = tmp_path / "bad"
+    d.mkdir()
+    s = settings(tmp_path)
+    p = new_page(s)
+    try:
+        def boom(self):
+            raise MemoryError
+
+        monkeypatch.setattr(CullPage, "rescan", boom)
+        with pytest.raises(MemoryError):
+            p.open_folder(str(d))
+        assert not s.value("cull/last_folder")  # thư mục làm hỏng lần quét không bị mở lại mỗi lần vào trang
+    finally:
+        monkeypatch.undo()
+        close_page(p)
+
+
+def test_open_folder_recovers_stuck_tmp(env, folder, tmp_path):
+    os.rename(folder / "2_a.png", folder / "2_a.png.ktls_tmp")  # app tắt giữa hai bước đổi tên
+    p = new_page(settings(tmp_path))
+    notices = []
+    p.notice.connect(lambda t, k: notices.append((t, k)))
+    try:
+        p.open_folder(str(folder))
+        pump(0.1)
+        assert (folder / "2_a.png").exists() and not (folder / "2_a.png.ktls_tmp").exists()
+        assert len(p._groups[2]) == 2
+        assert ("Đã khôi phục 1 file bị kẹt tên tạm", "warn") in notices
+    finally:
+        close_page(p)
+
+
+def test_empty_trash_refused_on_drive_without_recycle_bin(page, folder, monkeypatch):
+    from PySide6.QtCore import QFile
+    from loopstation.ui import cull_page
+    from loopstation.ui import widgets as w
+    page.grid_trash(2)
+    pump(0.1)
+    before = trashed(folder)
+    assert before == ["1_c.png", "4_old.png"] and len(page.undo_stack) == 1
+    sent, asked, opened, refused = [], [], [], []
+    monkeypatch.setattr(QFile, "moveToTrash", staticmethod(lambda path, *a: sent.append(path) or True))
+    answer(monkeypatch, True, asked)
+    monkeypatch.setattr(w, "open_with_default_app", lambda path: opened.append(path))
+    monkeypatch.setattr(page, "_refuse_empty", lambda text: refused.append(text) or True)
+    for kind in (cull_page.DRIVE_REMOVABLE, cull_page.DRIVE_REMOTE):
+        monkeypatch.setattr(cull_page, "drive_type", lambda _p, k=kind: k)
+        page.empty_trash()
+        pump(0.05)
+        assert sent == [] and asked == []  # không hỏi, không đụng Thùng rác
+        assert trashed(folder) == before and len(page.undo_stack) == 1
+    assert len(refused) == 2 and "không có Thùng rác Windows" in refused[0]
+    assert opened == [str(folder / ".chonhinh_rac")] * 2  # nút "Mở thư mục rác"
+    # ổ cứng: dọn như thường (hỏi trước, qua Thùng rác Windows)
+    monkeypatch.setattr(cull_page, "drive_type", lambda _p: cull_page.DRIVE_FIXED)
+    monkeypatch.setattr(QFile, "moveToTrash", staticmethod(
+        lambda path, *a: sent.append(path) or shutil.move(str(path), str(folder.parent / Path(path).name)) or True))
+    page.empty_trash()
+    pump(0.05)
+    assert len(asked) == 1 and len(sent) == 2 and trashed(folder) == [] and len(page.undo_stack) == 0
+
+
+def test_drive_type_unc_is_remote():
+    from loopstation.ui import cull_page
+    assert cull_page.drive_type(r"\\server\share\render") == cull_page.DRIVE_REMOTE
+    assert not cull_page.has_recycle_bin(r"\\server\share\render")
+    assert cull_page.drive_type(str(ROOT)) in (cull_page.DRIVE_FIXED, cull_page.DRIVE_REMOVABLE, cull_page.DRIVE_REMOTE)
+
+
+def test_go_rename_releases_files_first(page, folder):
+    """Trước khi giao file cho trang Đổi tên: nhả trình phát, chờ ảnh bìa đang đọc file — lần đổi tên đầu tiên không gặp
+    "file đang mở"."""
+    from PySide6.QtCore import QTimer
+    page.jump_to(3)
+    pump(0.3)
+    assert page.pair.left.source()
+    loader = page.loader
+    k = loader._norm(folder / "1_c.png")
+    with loader._lock:
+        loader._inflight[k] = 1  # FFmpeg / bộ giải mã đang đọc file này
+
+    def done():
+        with loader._lock:
+            loader._inflight.pop(k, None)
+
+    QTimer.singleShot(300, done)
+    seen = []
+    page.renameRequested.connect(lambda files: seen.append(
+        (page.pair.left.source(), page.pair.right.source(), loader.busy(files), [Path(f).name for f in files])))
+    t = time.time()
+    page.go_rename()
+    assert time.time() - t >= 0.25
+    assert seen and seen[0][0] == "" and seen[0][1] == "" and not seen[0][2]
+    assert "1_c.png" in seen[0][3]
+
+
+def test_poster_loader_cancels_queued_jobs(env, folder):
+    import threading
+    from loopstation.ui.cull_media import PosterLoader
+    gate = threading.Event()
+    loader = PosterLoader()
+    loader._render = lambda path: gate.wait(5) and None
+    try:
+        files = [folder / n for n in ("1_a.png", "1_b.png", "1_c.png", "2_a.png", "2_b.png")]
+        for f in files:
+            loader.request(str(f))
+        t = time.time()
+        while time.time() - t < 2 and not loader.busy(files[:3]):
+            time.sleep(0.01)
+        assert loader.cancel_pending() == 2  # 3 việc đang chạy, 2 việc xếp hàng bị huỷ
+    finally:
+        gate.set()
+        loader.shutdown()
+        pump(0.1)
+
+
+def test_rename_drops_cull_undo(win, tmp_path, monkeypatch):
+    """Đổi tên trong thư mục đang lọc: các bước hoàn tác của Lọc hình (tên cũ) bị bỏ — Ctrl+Z không trả bản cũ vào cảnh
+    đã đánh số lại; quay lại Lọc hình thì báo."""
+    import loopstation.ui.main_window as mw
+    import loopstation.ui.rename_page as rp
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from loopstation.ui import cull_page
+    folder = make_folder(tmp_path)
+    cp = win.cull_page
+    win.go_to(mw.CULL_PAGE)
+    cp.open_folder(str(folder))
+    pump(0.2)
+    cp.jump_to(3)
+    pump(0.2)
+    answer(monkeypatch, True)
+    cp.trash_scene()
+    pump(0.1)
+    assert trashed(folder) == ["3_a.mp4", "3_b.mp4"] and len(cp.undo_stack) == 1
+    notices = []
+    cp.notice.connect(lambda t, k: notices.append(t))
+    cp.go_rename()
+    pump(0.2)
+    assert win.stack.currentIndex() == mw.RENAME_PAGE
+    monkeypatch.setattr(rp, "confirm_rename", lambda *a: True)
+    win.rename_page.run()
+    pump(0.1)
+    assert "01_a.png" in names(folder) and "03_x.png" in names(folder)
+    assert len(cp.undo_stack) == 0
+    win.go_to(mw.CULL_PAGE)
+    pump(0.3)
+    assert cull_page.RENAMED_NOTE in notices
+    win.activateWindow()
+    QTest.keyClick(cp, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    pump(0.2)
+    cp.undo()
+    pump(0.1)
+    assert trashed(folder) == ["3_a.mp4", "3_b.mp4"]  # Ctrl+Z không trả gì
+    assert not any(n.startswith("3_") for n in names(folder))
+    # thư mục khác đổi tên: ngăn hoàn tác của thư mục đang lọc giữ nguyên
+    cp.grid_trash(0) if cp.view() == "grid" else None
+    k = len(cp.undo_stack)
+    assert not cp.renamed_here({tmp_path / "khac"}) and len(cp.undo_stack) == k
+    win.go_to(mw.HOME_PAGE)
+    pump(0.1)

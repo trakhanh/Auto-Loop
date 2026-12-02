@@ -84,6 +84,7 @@ class PosterLoader(QObject):
         self._mem: OrderedDict[str, QImage] = OrderedDict()
         self._lock = threading.Lock()
         self._pool = ThreadPoolExecutor(max_workers=3)
+        self._pending: set = set()  # việc đã xếp hàng (huỷ được nếu chưa bắt đầu)
 
     def shutdown(self) -> None:
         self._closed = True
@@ -114,9 +115,23 @@ class PosterLoader(QObject):
         if self._closed:
             return
         try:
-            self._pool.submit(self._work, path)
+            fut = self._pool.submit(self._work, path)
         except RuntimeError:
-            pass
+            return
+        with self._lock:
+            self._pending.add(fut)
+        fut.add_done_callback(self._forget)
+
+    def _forget(self, fut) -> None:
+        with self._lock:
+            self._pending.discard(fut)
+
+    def cancel_pending(self) -> int:
+        """Huỷ các ảnh bìa đang xếp hàng, chưa bắt đầu (vd trước khi sang Đổi tên: FFmpeg không mở file sắp đổi).
+        Việc đang chạy thì để xong — người gọi chờ bằng busy(). Trả số việc đã huỷ."""
+        with self._lock:
+            futs = list(self._pending)
+        return sum(1 for f in futs if f.cancel())
 
     @staticmethod
     def _norm(path) -> str:
