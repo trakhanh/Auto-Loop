@@ -1,4 +1,5 @@
-r"""Capture UI screenshots of every main page incl. Hàng đợi and Cắt & đổi tỉ lệ › Đổi tỉ lệ (offscreen, isolated data + settings).
+r"""Capture UI screenshots of every main page incl. Hàng đợi, Cắt & đổi tỉ lệ › Đổi tỉ lệ, Lọc hình and Đổi tên hàng loạt
+(offscreen, isolated data + settings).
 
 Run:  .venv\Scripts\python.exe tools\shots.py [--out docs\ui\before] [--palette neon] [--mode dark|light] [--font 10]
 Writes 1440x900 PNGs. Nothing touches the user's real settings or data.
@@ -111,5 +112,9 @@ pump(3.0)  # đọc thông tin video + ảnh xem trước Lấp khung
 shot(win, "12-cut-reframe")
 win.go_to(mw.QUEUE_PAGE)  # trang Hàng đợi (QUEUE_PAGE = 8)
 shot(win, "13-queue")
+win.go_to(mw.CULL_PAGE)  # trang Lọc hình (CULL_PAGE = 9) — chưa mở thư mục: màn kéo thả
+shot(win, "14-cull")
+win.go_to(mw.RENAME_PAGE)  # trang Đổi tên hàng loạt (RENAME_PAGE = 10) — danh sách trống
+shot(win, "15-rename")
 sys.stdout.flush()
 os._exit(0)

@@ -76,6 +76,12 @@ WHATS_NEW_NEXT = (
     ("waves", "Tên nút rõ việc hơn",
      "Lọc tạp âm file… (thanh bên) lọc riêng từng file; Lọc tiếng gốc clip (Video → Tiếng) lọc khi xuất dự án. Tải video "
      "có nút Chỉ tải đoạn…, Xuất hàng loạt có nút Âm lượng riêng…"),
+    ("cull", "Lọc hình",
+     "Thanh bên → Lọc hình: kéo thư mục render vào, bấm 1 / 2 giữ bản đẹp, số 1–9 loại ô ở lưới. Bản loại chỉ vào "
+     "thư mục rác, Ctrl+Z lấy lại. Mở tiếp được thư mục đang lọc dở ở ChonHinh."),
+    ("rename", "Đổi tên hàng loạt",
+     "Thanh bên → Đổi tên hàng loạt: 5_TakeA → 01_TakeA theo cảnh hoặc mỗi file một số, thấy tên mới ngay khi gõ "
+     "mẫu. Trùng tên thì thêm (2), không ghi đè; hoàn tác được cả sau khi tắt app."),
 )
 SHORTCUTS = (("Space", "Phát / dừng"), ("F1", "Hướng dẫn"), ("Ctrl+S", "Lưu dự án"), ("Ctrl+Z", "Hoàn tác"),
              ("Ctrl+D", "Nhân bản dòng"), ("Ctrl+F", "Tìm"))

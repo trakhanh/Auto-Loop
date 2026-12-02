@@ -169,7 +169,8 @@ topic("batdau", "Bắt đầu", "home", "Bắt đầu trong 3 bước", hero(
     ("Bắt đầu", "chọn việc muốn làm (các ô lối tắt)."),
     ("Làm video dài", "<b>Video</b> · <b>Nhạc &amp; Nền</b> · <b>Xuất file</b> · <b>Hàng đợi</b> — đi từ trên xuống. "
                       "Hàng đợi có số mục đang chờ, ví dụ <i>Hàng đợi (3)</i>."),
-    ("Công cụ nhanh", "<b>Tải video</b> · <b>Cắt &amp; đổi tỉ lệ</b> · <b>Lọc tạp âm file…</b> · <b>Xuất hàng loạt…</b>"),
+    ("Công cụ nhanh", "<b>Tải video</b> · <b>Cắt &amp; đổi tỉ lệ</b> · <b>Lọc hình</b> · <b>Đổi tên hàng loạt</b> · "
+                      "<b>Lọc tạp âm file…</b> · <b>Xuất hàng loạt…</b>"),
     ("Hệ thống", "<b>Cài đặt</b> · <b>Hướng dẫn (F1)</b>")], ("Nhóm", "Gồm")) + """
 <p>Ngay dưới thanh trên cùng luôn có <b>thanh hướng dẫn</b> cho biết đang ở bước mấy và <b>việc cần làm tiếp</b> (bấm
 vào số bước để chuyển nhanh).</p>
@@ -185,7 +186,9 @@ vào số bước để chuyển nhanh).</p>
     ("Xuất hàng loạt", "làm nhiều video cùng kiểu một lần: mỗi thư mục con thành một video."),
     ("Mở dự án đã lưu", "tiếp tục một dự án .lsproj làm trước đó.")]) + """
 <p>Bên dưới còn các ô công cụ: <b>Tải video</b>, <b>Đổi tỉ lệ hàng loạt</b> (nhiều video → mỗi video một bản 1:1 / 9:16
-/ 4:5), <b>Chia video thành đoạn</b>, <b>Xuất ảnh từ video</b>, <b>Lọc tạp âm file</b>.</p>""" + box(
+/ 4:5), <b>Chia video thành đoạn</b>, <b>Xuất ảnh từ video</b>, <b>Lọc tạp âm file</b>, và hai ô cho file render theo cảnh:
+<b>Lọc hình</b> (giữ bản đẹp, loại bản xấu — xem <a href='topic:lochinh'>Lọc hình</a>) · <b>Đổi tên hàng loạt</b> (đánh số
+lại — xem <a href='topic:doiten'>Đổi tên hàng loạt</a>).</p>""" + box(
     "tip", "Trước khi xuất, bấm Phát ở <b>Trình phát</b> bên phải để xem thử cả video ngay trong app; kéo vạch "
            "trên dòng thời gian ở đáy để tua (xem chủ đề <a href='topic:xemtruoc'>Trình phát</a>).") + box(
     "tip", "Muốn thử ngay mà chưa có clip? Bấm <b>Thử: Loop 70 lần</b> hoặc <b>Thử: 3 tiếng</b> ở màn hình Bắt "
@@ -247,6 +250,9 @@ topic("tungu", "Bắt đầu", "help", "Từ ngữ trong app", hero(
     ('Lọc tiếng gốc clip', 'cài đặt trong dự án (trang Video › thẻ <b>Tiếng</b>): lọc gió, ù nền trong tiếng gốc khi xuất.'),
     ('Lọc tạp âm file…', 'công cụ ở thanh bên: lọc riêng từng file video, mỗi file ra một bản đã lọc cạnh file gốc.'),
     ('Xuất hàng loạt', 'mỗi <b>thư mục con</b> trong <b>thư mục cha</b> thành một video / file nhạc, cài đặt theo dự án đang mở.'),
+    ('Lọc hình', 'công cụ ở thanh bên: xem các bản render của từng cảnh, giữ bản đẹp, <b>loại</b> bản xấu (chuyển vào thư mục rác <code>.chonhinh_rac</code>, Ctrl+Z lấy lại).'),
+    ('Số cảnh', 'số ở đầu tên file: <code>5_TakeA.mp4</code>, <code>05-TakeB.png</code> = cảnh 5. Lọc hình và Đổi tên hàng loạt nhóm file theo số này.'),
+    ('Đổi tên hàng loạt', 'công cụ ở thanh bên: đánh số lại nhiều file một lần, xem trước tên mới, không ghi đè, hoàn tác được.'),
     ('Bật / Tắt', 'ô tick đầu dòng: chỉ dòng có tick mới dùng. File mới thêm vào chưa tick — tick dòng cần dùng hoặc bấm <b>Chọn tất cả</b> (Ctrl+Space cho các dòng đang chọn).'),
     ('Dự án (.lsproj)', 'file lưu mọi cài đặt để mở lại. Nút <b>Thử: …</b> mở dự án dùng thử có sẵn clip và nhạc.')], ("Từ", "Nghĩa là")))
 
@@ -850,6 +856,143 @@ topic("catvideo", "Công cụ", "scissors", "Cắt & đổi tỉ lệ: chia đo�
                     "Nhật ký ghi rõ đang giải mã bằng gì. Tắt ở Cài đặt → <i>Dùng card đồ hoạ giải mã khi cắt video</i>. "
                     "Máy không có card rời vẫn chạy, bằng CPU.")]))
 
+topic("lochinh", "Công cụ", "cull", "Lọc hình: giữ bản đẹp, loại bản xấu", hero(
+    "Lọc hình", "Thư mục có nhiều bản render của cùng một cảnh (1_TakeA, 1_TakeB…)? Xem các bản cạnh nhau, giữ bản đẹp, "
+                "loại bản xấu — từng cảnh một, bằng phím 1, 2, 3… Thanh bên → Lọc hình.",
+    (("Mở trang Lọc hình", "app:cull"),)) + steps([
+    ("Mở thư mục", "kéo thả thư mục render vào trang (hoặc bấm <b>Mở thư mục…</b>). App nhóm file theo <b>số đầu tên</b>: "
+                   "<code>1_TakeA.mp4</code>, <code>01_TakeB.png</code> = cảnh 1. Ảnh và video đều được."),
+    ("Lọc từng cảnh", "cảnh có hơn 2 bản hiện thành <b>lưới</b>: bấm số trên ô để loại ô đó. Còn 2 bản thì "
+                      "<b>so 1-vs-1</b>: phím <b>1</b> giữ trái, <b>2</b> giữ phải… Còn 1 bản là xong, app tự sang cảnh sau."),
+    ("Xong", "màn <b>Đã lọc xong</b> báo cảnh nào còn thiếu. Bấm <b>Xuất báo cáo</b>, <b>Chép file đã giữ…</b> hoặc "
+             "<b>Sang Đổi tên</b> để đánh số lại các file đã giữ.")]) + img(
+    "cull", "Cảnh 1 có 4 bản: lưới 4 ô, mỗi ô có số. Cột phải là danh sách cảnh và cài đặt.") + legend([
+    ("Thẻ Lọc · Xem lại", "<b>Lọc</b>: lọc theo cảnh (ảnh này). <b>Xem lại</b>: xem lần lượt mọi file còn lại, ghi chú "
+                          "từng file (xem dưới)."),
+    ("Thanh công cụ", "<b>Mở thư mục…</b> · <b>Xuất báo cáo</b> (ghi <code>culling_report.txt</code> vào thư mục: file giữ, "
+                      "file đã loại, cảnh thiếu) · <b>Chép file đã giữ…</b> (chép sang thư mục khác, file gốc ở nguyên chỗ) · "
+                      "<b>Mở trong Explorer</b> · <b>Sang Đổi tên</b> · <b>Dọn rác tạm</b> (ghi số file và dung lượng trong rác)."),
+    ("Dòng đầu cảnh", "<i>Cảnh 1 · 4 bản</i> và dòng kịch bản của cảnh đó. Nút <b>Hoàn tác</b> (Ctrl+Z) bên phải."),
+    ("Lưới", "mỗi ô một bản, có <b>số 1–9</b> ở góc: bấm phím số đó (hoặc nút <b>Loại</b> trên ô) là loại ô đó. Video "
+             "trong lưới phát khi rê chuột vào ô (đổi được ở cột phải)."),
+    ("Thanh dưới lưới", "<b>Lượt tiếp theo</b> (khi giới hạn số ô) · <b>So 1-vs-1</b> (so hai bản đầu cạnh nhau, to hơn) · "
+                        "<b>Loại N bản đang hiện</b> (hỏi trước)."),
+    ("Tổng số cảnh &amp; kịch bản", "<b>Tự đoán</b> (theo kịch bản và tên file) hoặc <b>Nhập tay</b> — để biết cả cảnh cuối "
+                                    "chưa có file. Dán kịch bản, mỗi dòng một cảnh: dán xong (hoặc bấm Esc) là dùng phím "
+                                    "1, 2… được ngay."),
+    ("Danh sách cảnh", "mỗi cảnh một dòng: <b>✓ Đã xong</b> · <b>● Đang lọc</b> · <b>3 bản chờ</b> · "
+                       "<b>Thiếu</b> (chữ đỏ — không có file nào, cần quay / tạo lại) · <b>Đã loại hết</b> (chữ vàng — "
+                       "file nằm trong rác). Bấm một cảnh để nhảy tới. <b>Lọc lại từ đầu</b>: quên các cảnh đã Giữ cả "
+                       "hai / Bỏ qua, không đụng file."),
+    ("Cài đặt lọc", "<b>Số ô lưới</b> (Tất cả · 2 · 3 · 4 · 6 · 8 · 9) · <b>Video trong lưới</b> (Rê chuột mới phát · "
+                    "Phát tất cả) · <b>Tốc độ phát</b> · <b>Âm thanh</b> (Tắt · Bật). App nhớ cho lần sau."),
+    ("Tiến độ", "<i>2/4 cảnh · còn 2 · 50% · Rác: 3 file (2.4 MB)</i>.")]) + """
+<h2>So 1-vs-1: cảnh còn 2 bản</h2>""" + img("cull_pair", "Hai bản đặt cạnh nhau; nút có in sẵn phím.") + legend([
+    ("Hai bản cạnh nhau", "video phát cùng lúc, tua cùng lúc; bên ngắn hết trước thì chờ bên kia. Ảnh: lăn chuột để "
+                          "phóng to, kéo để di chuyển — hai bên theo nhau."),
+    ("Giữ trái · Giữ phải", "phím <b>1</b> / <b>2</b>: giữ một bản, bản kia vào thư mục rác."),
+    ("Các nút còn lại", "<b>3</b> Giữ cả hai · <b>4</b> Bỏ qua · <b>5</b> Loại cả hai · <b>Del</b> Loại cả cảnh (hỏi "
+                        "trước).")]) + examples([
+    ("1", "<b>Giữ trái</b> — loại bản bên phải"), ("2", "<b>Giữ phải</b> — loại bản bên trái"),
+    ("3", "<b>Giữ cả hai</b>, sang cảnh sau"), ("4", "<b>Bỏ qua</b> — chưa chọn, sang cảnh sau (mở lại thư mục vẫn nhớ)"),
+    ("5", "<b>Loại cả hai</b>"), ("Del", "<b>Loại cả cảnh</b> — mọi bản của cảnh, hỏi trước"),
+    ("1–9 (ở lưới)", "loại ô có số đó"),
+    ("Space", "phát / dừng <b>cả hai</b> video cùng lúc"), ("← →", "tua 5 giây cả hai"), ("M", "tắt / bật tiếng"),
+    ("Ctrl+Z", "hoàn tác bước vừa rồi (tối đa 50 bước)"),
+    ("Lăn chuột trên ảnh", "phóng to đúng chỗ con trỏ, kéo để di chuyển — hai bên theo nhau. Nút <b>Vừa khung</b> / "
+                           "<b>100%</b>.")], ("Phím", "Tác dụng")) + box(
+    "tip", "Đang gõ trong ô kịch bản thì phím số là chữ, không loại file. Bấm <b>Esc</b> (hoặc dán xong) là phím 1, 2… "
+           "dùng được ngay.") + """
+<h2>File bị loại đi đâu?</h2>
+<ul>
+<li><b>Không file nào bị xoá.</b> “Loại” chỉ chuyển file vào thư mục ẩn <code>.chonhinh_rac</code> ngay trong thư mục
+đang lọc. Rác đã có file cùng tên thì thêm <code>_1</code>, <code>_2</code>.</li>
+<li><b>Ctrl+Z</b> (hoặc nút <b>Hoàn tác</b>) trả file về đúng chỗ cũ, kèm ghi chú của file. Chỗ cũ đã có file cùng tên
+thì file trả về thành <code>tên (2)</code> — không ghi đè.</li>
+<li><b>Dọn rác tạm</b>: đưa cả thư mục rác vào <b>Thùng rác Windows</b> để lấy lại dung lượng, có hỏi trước. Sau đó
+không hoàn tác trong app được nữa, nhưng vẫn khôi phục được từ Thùng rác Windows.</li>
+<li>File đang phát trong trang: app tự dừng và nhả file rồi mới chuyển. File đang mở ở phần mềm khác thì app báo tên
+file — đóng phần mềm đó rồi thử lại.</li>
+</ul>
+<h2>Thẻ Xem lại: xem từng file, ghi chú</h2>""" + examples([
+    ("Lưới", "10 file một trang, dòng trên ghi <i>N file · A ảnh · V video</i>. <b>← →</b> hoặc <b>Trang trước / Trang "
+             "sau</b> đổi trang. Bấm một ô để xem lớn."),
+    ("Xem lớn", "<b>← →</b> file trước / sau · <b>Space</b> phát / dừng · <b>M</b> tắt tiếng · <b>Esc</b> về lưới."),
+    ("Ghi chú", "ô <b>Ghi chú</b> dưới file: tự lưu khi chuyển file, <b>Ctrl+S</b> lưu ngay. Đang gõ vẫn dùng được ← → "
+                "và Esc. File có ghi chú hiện biểu tượng bút trên lưới."),
+    ("Del", "chuyển file đang xem vào rác (hỏi trước)."),
+    ("Ctrl+Z", "<b>dùng chung</b> với thẻ Lọc: hoàn tác bước nào cũng được, ở thẻ nào cũng được.")], ("Ở đâu", "Làm gì")) + box(
+    "tip", "Thẻ Xem lại <b>tự làm mới</b> mỗi lần mở thẻ và sau mỗi lần lọc — luôn khớp với thẻ Lọc.") + """
+<h2>Thư mục đang lọc dở ở ChonHinh</h2>
+<p>Mở ở đây làm tiếp được: dùng chung thư mục rác <code>.chonhinh_rac</code>, file ghi chú
+<code>.renderrefine_notes.json</code> và báo cáo <code>culling_report.txt</code>. Cảnh đã loại hết bên ChonHinh hiện
+<b>Đã loại hết</b>; file trong rác của ChonHinh vẫn lấy ra được bằng tay từ <code>.chonhinh_rac</code>.</p>
+<ul>
+<li>Mở lại một thư mục: app nhảy tới <b>cảnh đầu tiên chưa xong</b>. Vào trang Lọc hình là tự mở lại thư mục lần trước.</li>
+<li>File không có số ở đầu tên (vd <code>anh bia.png</code>): cột phải ghi <i>N file không có số cảnh — không lọc</i>,
+kèm nút <b>Sang Đổi tên để đánh số</b>.</li>
+</ul>""" + box(
+    "ex", "<b>Lọc 40 cảnh render</b>: kéo thư mục vào trang → dán kịch bản vào ô Kịch bản → ở mỗi cảnh bấm <b>1</b> / "
+          "<b>2</b> (hoặc số ô ở lưới) → hết cảnh bấm <b>Xuất báo cáo</b> → <b>Sang Đổi tên</b> → <b>Đổi tên N file</b>. "
+          "Xong việc thì <b>Dọn rác tạm</b>."))
+
+topic("doiten", "Công cụ", "rename", "Đổi tên hàng loạt", hero(
+    "Đổi tên hàng loạt", "Đánh số lại nhiều file ảnh / video một lần — theo cảnh hoặc mỗi file một số. Tên mới hiện "
+                         "ngay trong bảng trước khi đổi. Thanh bên → Đổi tên hàng loạt.",
+    (("Mở trang Đổi tên hàng loạt", "app:rename"),)) + steps([
+    ("Thêm file", "kéo thả thư mục hoặc file vào trang (hoặc <b>Thêm thư mục</b> / <b>Thêm file</b>). Tick <b>Cả thư mục "
+                  "con</b> để lấy cả thư mục bên trong. Từ Lọc hình: bấm <b>Sang Đổi tên</b>."),
+    ("Chọn cách đặt tên", "cột <b>Tên mới</b> đổi ngay khi gõ mẫu tên hay đổi cách đánh số. Chữ xanh = sẽ đổi, mờ = giữ "
+                          "nguyên, vàng = trùng tên, đỏ = lỗi."),
+    ("Bấm Đổi tên N file", "app hỏi lại một lần, kèm danh sách tên cũ → tên mới. Xong thì bảng mang tên mới; sai thì "
+                           "bấm <b>Hoàn tác</b>.")]) + img(
+    "rename", "Thư mục có cảnh 5, 7, 12 và một file không có số cảnh: theo cảnh, đánh số 01, 02, 03…") + legend([
+    ("Thêm file", "<b>Thêm thư mục</b> · <b>Thêm file</b> · ô <b>Cả thư mục con</b>. Kéo thả cũng được."),
+    ("Bảng xem trước", "<b>Tên hiện tại</b> → <b>Tên mới</b>. Bỏ tick một dòng = file đó giữ tên, không chiếm số. "
+                       "<b>Nháy đúp</b> ô Tên mới để gõ tên riêng cho file đó (dòng có dấu ✎; nút <b>Bỏ tên gõ tay</b> "
+                       "để quay lại theo mẫu). <b>Del</b> bỏ dòng khỏi danh sách (không xoá file). <b>Xếp</b>: Theo cảnh · "
+                       "Theo tên."),
+    ("Cách đánh số", "<b>Theo cảnh</b>: cùng số đầu tên = cùng số mới (5_TakeA, 5_TakeB → 01_TakeA, 01_TakeB). <b>Mỗi "
+                     "file một số</b>: theo thứ tự trong bảng (→ 01_TakeA, 02_TakeB). Dòng ví dụ lấy từ file thật."),
+    ("Mẫu tên", "ô gõ + nút chèn <b>[số]</b> <b>[đuôi cũ]</b> <b>[tên cũ]</b>; <b>Mặc định</b> trả về "
+                "<code>{số}_{đuôi cũ}</code>. Đuôi file (.png, .mp4…) giữ nguyên."),
+    ("Bắt đầu từ · Số chữ số", "số đầu tiên (mặc định 1) và cách viết số: <b>1</b> · <b>01</b> (mặc định) · <b>001</b> · "
+                               "<b>0001</b>. Nhiều thư mục: mỗi thư mục đánh số lại từ đầu."),
+    ("File không có số cảnh", "chỉ hiện khi có file như vậy: <b>Đánh số tiếp</b> (sau cảnh cuối) hoặc <b>Giữ nguyên "
+                              "tên</b>."),
+    ("Tóm tắt", "<i>N file sẽ đổi · M trùng tên · K lỗi</i>. Có lỗi thì nút Đổi tên tắt và dòng dưới nói lý do."),
+    ("Hoàn tác", "nút ghi lần đổi trước (số file, giờ). Hỏi lại trước khi trả."),
+    ("Đổi tên N file", "nút chạy. Bên cạnh: <b>Mở thư mục</b> và nút <b>⋯</b> (bỏ dòng, xoá danh sách, bỏ mọi tên gõ "
+                       "tay).")]) + """
+<h2>Mẫu tên — gõ gì?</h2>""" + examples([
+    ("{số}_{đuôi cũ}", "mặc định: <code>5_TakeA</code> → <code>01_TakeA</code> — vẫn giữ số cảnh ở đầu tên"),
+    ("Canh_{số}", "<code>5_TakeA</code> → <code>Canh_01</code>"),
+    ("{số}_{tên cũ}", "<code>5_TakeA</code> → <code>01_5_TakeA</code>"),
+    ("{số}", "số mới, có số 0 đứng trước theo <b>Số chữ số</b> (01, 02…)"),
+    ("{đuôi cũ}", "phần sau số cảnh: <code>5_TakeA</code> → <code>TakeA</code>; file không có số cảnh thì là cả tên cũ"),
+    ("{tên cũ}", "cả tên cũ, không có đuôi file"),
+    ("{n}", "giống <code>{số}</code> (quen từ ChonHinh)")], ("Mẫu", "Ra tên")) + box(
+    "warn", "Mẫu phải có <code>{số}</code> — không thì mọi file trùng tên, app báo đỏ và tắt nút Đổi tên. Tên mới "
+            "không bắt đầu bằng số (vd <code>Canh_{số}</code>) thì Lọc hình và trang Video sẽ coi là file <b>không có "
+            "số cảnh</b> — app nhắc bằng dòng chữ vàng dưới ô mẫu.") + """
+<h2>Không ghi đè, hoàn tác được</h2>
+<ul>
+<li><b>Trùng tên</b>: tên mới trùng file khác trong thư mục (hoặc hai file cùng ra một tên) thì dòng hiện chữ vàng
+<i>trùng tên, sẽ thêm (2)</i>. Đổi xong ra <code>01_TakeA (2).png</code> — <b>không bao giờ ghi đè</b>.</li>
+<li><b>Tên không dùng được</b> (có ký tự <code>\\ / : * ? " &lt; &gt; |</code>, tên trống, CON, NUL…): chữ đỏ kèm lý do;
+sửa tên hoặc bỏ tick dòng đó.</li>
+<li><b>Hoàn tác</b> (nút hoặc <span class="k">Ctrl+Z</span>, có hỏi lại): trả cả lần đổi trước về tên cũ —
+<b>kể cả sau khi tắt app mở lại</b> (app nhớ 20 lần đổi gần nhất). File đã bị xoá / đổi tên ở chỗ khác thì bỏ qua và
+ghi vào <b>Nhật ký</b> dưới bảng.</li>
+<li>Đổi chéo tên (a thành b, b thành a) cũng được, không mất file. File đang mở ở phần mềm khác thì giữ tên cũ và báo
+trong nhật ký.</li>
+<li>Ghi chú của Lọc hình đi theo tên mới. Đổi tên một thư mục đang lọc dở thì số cảnh đổi, nên <b>tiến độ lọc</b> của
+thư mục đó được xoá — hộp xác nhận nói trước.</li>
+</ul>""" + box(
+    "ex", "<b>Đánh số lại sau khi lọc</b>: cảnh 5, 7, 12 còn lại <code>5_TakeB</code>, <code>7_TakeA</code>, "
+          "<code>12_TakeC</code> → Theo cảnh, mẫu mặc định, Bắt đầu từ 1, số 01 → <code>01_TakeB</code>, "
+          "<code>02_TakeA</code>, <code>03_TakeC</code>."))
+
 topic("caidat", "Khác", "settings", "Cài đặt & card đồ hoạ", hero(
     "Cài đặt & card đồ hoạ", "Kiểm tra máy có dùng được card đồ hoạ để xuất nhanh không, và các tuỳ chọn hệ thống.",
     (("Mở Cài đặt", "app:settings"),)) + img("settings") + legend([
@@ -965,7 +1108,18 @@ topic("phim", "Khác", "zap", "Phím tắt", hero("Phím tắt", "Thao tác nhan
     ("F2", "Đổi tên mục đang chọn (trang Hàng đợi)"), ("Ctrl+A", "Chọn tất cả dòng"), ("I / O", "Đặt điểm đầu / cuối (hộp thoại Đoạn lấy)"), ("Bấm đúp", "Tên file: xem / nghe · Ô số: sửa"),
     ("← → · Home", "Tua 5 giây · về đầu — khi trình phát đang được chọn: bấm vào khung hình (bấm một lần cũng là phát / dừng). Toàn màn hình: ← → luôn dùng được"),
     ("Tab · ↑ ↓", "Sang ô giờ / phút / giây kế tiếp · tăng / giảm 1"),
-    ("Lăn chuột", "Chỉ cuộn trang, không bao giờ đổi số trong ô (tránh lỡ tay). Đổi số: gõ số, hoặc bấm mũi tên ▲▼ bên ô / phím ↑ ↓")], ("Phím", "Tác dụng")))
+    ("Lăn chuột", "Chỉ cuộn trang, không bao giờ đổi số trong ô (tránh lỡ tay). Đổi số: gõ số, hoặc bấm mũi tên ▲▼ bên ô / phím ↑ ↓")], ("Phím", "Tác dụng")) + """
+<h2>Trang Lọc hình</h2>""" + examples([
+    ("1–9", "Lưới: loại ô có số đó · 1-vs-1: 1 Giữ trái · 2 Giữ phải · 3 Giữ cả hai · 4 Bỏ qua · 5 Loại cả hai"),
+    ("Del", "Loại cả cảnh (hỏi trước) · thẻ Xem lại: chuyển file đang xem vào rác (hỏi trước)"),
+    ("Space · ← → · M", "Phát / dừng cả hai video · tua 5 giây (thẻ Xem lại: file / trang trước, sau) · tắt tiếng. "
+                        "Space ở trang này không điều khiển Trình phát chính"),
+    ("Ctrl+Z", "Hoàn tác bước loại / giữ / bỏ qua vừa rồi (dùng chung thẻ Lọc và Xem lại)"),
+    ("Ctrl+S · Esc", "Thẻ Xem lại: lưu ghi chú ngay · về lưới (đang gõ ghi chú: thôi gõ)")], ("Phím", "Tác dụng")) + """
+<h2>Trang Đổi tên hàng loạt</h2>""" + examples([
+    ("Ctrl+Z", "Hoàn tác lần đổi tên trước (có hỏi lại) — khi không gõ trong ô chữ"),
+    ("Del", "Bỏ dòng đang chọn khỏi danh sách (không xoá file)"),
+    ("Nháy đúp", "Ô Tên mới: gõ tên riêng cho file đó")], ("Phím", "Tác dụng")))
 
 GROUPS = ["Bắt đầu", "Làm video", "Âm thanh", "Xuất file", "Công cụ", "Khác"]
 HUB = "__hub"  # mục "Tổng quan" đầu mục lục

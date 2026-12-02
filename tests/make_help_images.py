@@ -24,7 +24,7 @@ warnings.simplefilter("ignore", DeprecationWarning)
 
 from PySide6.QtCore import QPoint, QRect, QRectF, QSettings, QSize, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen  # noqa: E402
-from PySide6.QtWidgets import QApplication, QGroupBox  # noqa: E402
+from PySide6.QtWidgets import QApplication, QGroupBox, QLabel  # noqa: E402
 
 app = QApplication([])
 from loopstation.ui import theme  # noqa: E402
@@ -56,8 +56,11 @@ def rect_in(widget, top) -> QRect:
 
 
 def shoot(top, marks, name: str, crop: QRect | None = None) -> None:
-    """marks: [(widget hoặc QRect, số)] hoặc [(…, số, "tr")] — khung viền cam + vòng số ở góc trên trái; "tr" = góc
-    trên phải (khi góc trên trái có chữ nhãn như "Tỉ lệ", "Lưu vào", "Còn 3 video" — vòng số không che chữ)."""
+    """marks: [(widget hoặc QRect, số)] hoặc [(…, số, chỗ đặt)] — khung viền cam + vòng số. Chỗ đặt vòng số:
+    mặc định góc trên trái; "tr" = góc trên phải (góc trên trái có nhãn chữ như "Tỉ lệ", "Lưu vào", "Còn 3 video");
+    "l" / "r" = bên trái / phải, giữa chiều cao (dòng chữ mỏng sát dòng khác / nhãn chữ ngay bên trái khung);
+    "b" = giữa mép dưới (cột hẹp trong bảng, phía trên là nút). Vẽ mọi khung trước rồi mới vẽ vòng số: khung sau không
+    đè lên số của khung trước."""
     if ONLY and name not in ONLY:
         return
     img = top.grab().toImage().convertToFormat(QImage.Format.Format_RGB32)
@@ -66,6 +69,7 @@ def shoot(top, marks, name: str, crop: QRect | None = None) -> None:
     f = QFont("Segoe UI", 11)
     f.setBold(True)
     p.setFont(f)
+    badges = []
     for target, num, *where in marks:
         r = target if isinstance(target, QRect) else rect_in(target, top)
         p.setPen(QPen(BADGE, 2.5))
@@ -74,8 +78,16 @@ def shoot(top, marks, name: str, crop: QRect | None = None) -> None:
         # vòng số nằm ngoài góc trên trái (không che chữ), nhưng không lọt ra ngoài ảnh
         if where and where[0] == "tr":
             c = QRectF(min(img.width() - 30, r.right() - 6), max(2, r.top() - 24), 28, 28)
+        elif where and where[0] == "l":  # bên trái, giữa chiều cao (dòng chữ sát khung trên / dưới)
+            c = QRectF(max(2, r.left() - 32), r.center().y() - 14, 28, 28)
+        elif where and where[0] == "r":  # bên phải, giữa chiều cao (nhãn chữ nằm ngay bên trái khung)
+            c = QRectF(min(img.width() - 30, r.right() + 4), r.center().y() - 14, 28, 28)
+        elif where and where[0] == "b":  # giữa mép dưới
+            c = QRectF(r.center().x() - 14, min(img.height() - 30, r.bottom() - 6), 28, 28)
         else:
             c = QRectF(max(2, r.left() - 22), max(2, r.top() - 20), 28, 28)
+        badges.append((c, num))
+    for c, num in badges:
         p.setPen(QPen(QColor("#111827"), 2))
         p.setBrush(BADGE)
         p.drawEllipse(c)
@@ -122,7 +134,7 @@ win.load_project(p)
 win.go_to(0)
 wait(3)
 vt = win.video_tab
-shoot(win, [(vt.toolbar, 1), (vt.list, 2), (vt.arrange_btn, 3), (vt.status_line, 4), (vt.sel_bar, 5),
+shoot(win, [(vt.toolbar, 1, "l"), (vt.list, 2, "l"), (vt.arrange_btn, 3), (vt.status_line, 4, "l"), (vt.sel_bar, 5),
             (vt.right_tabs, 6), (win.timeline_wrap, 7), (win.guide, 8), (vt.next_btn, 9)], "video")
 
 # 2b) thẻ Khung hình: khung 1:1 với clip ngang → hiện ô xem trước từng cách lấp khung
@@ -140,7 +152,17 @@ wait(1.0)
 win.right_split.setSizes([200, sum(win.right_split.sizes()) - 200])
 wait(1.0)
 insp = rect_in(vt.right_tabs, win)
-shoot(win, [(fr.ratio, 1), (fr.size, 2)] + ([(fr.hint, 3)] if fr.hint.isVisible() else [])
+labels = {lab.text(): lab for lab in fr.findChildren(QLabel)}
+
+
+def with_label(text: str, widget) -> QRect:
+    """Khung gồm cả nhãn chữ bên trái ("Tỉ lệ", "Cỡ") — vòng số đặt bên trái nhãn, không đè chữ."""
+    r = rect_in(widget, win)
+    return (r.united(rect_in(labels[text], win)) if text in labels else r).adjusted(-6, -3, 6, 3)
+
+
+shoot(win, [(with_label("Tỉ lệ", fr.ratio), 1, "l"), (with_label("Cỡ", fr.size), 2, "l")]
+      + ([(rect_in(fr.hint, win).adjusted(-6, -3, 6, 3), 3, "l")] if fr.hint.isVisible() else [])
       + [(vt.fit, 4)] + ([(vt.fit_tiles, 5)] if vt.fit_tiles.isVisible() else []), "frame",
       crop=insp.adjusted(-24, -24, 8, 8).intersected(win.rect()))
 fr.ratio.setCurrentIndex(fr.ratio.findData("16:9"))
@@ -184,20 +206,26 @@ def col_rect(col: int) -> QRect:
 win._scroll_to(mt.range_bar)
 wait(0.8)
 # Bảng trộn âm ở cuối trang (cần cuộn) — có ảnh "mixer" riêng
-shoot(win, [(mt.list, 1), (col_rect(COL_DUR), 2)] + ([(mt.range_bar, 3)] if mt.range_bar.isVisible() else [])
-      + [(col_rect(COL_VOL), 4), (mt.schedule, 5)], "music")
+shoot(win, [(mt.list, 1, "l"), (col_rect(COL_DUR), 2, "b")] + ([(mt.range_bar, 3)] if mt.range_bar.isVisible() else [])
+      + [(col_rect(COL_VOL), 4, "b"), (mt.schedule, 5, "l")], "music")
 win._scroll_to(mt.mixer)
 wait(0.8)
 mx = mt.mixer
 # số khớp chú thích chủ đề Bảng trộn âm: kiểu tiếng gốc, tự cân, chọn nhanh, 3 thanh, nghe từ, nghe thử
-shoot(mx, [(mx.mode_box, 1), (mx.level, 2), (next(iter(mx._presets.values())).parentWidget(), 3),
-           (mx.music.slider, 4), (mx.source.slider, 5)] + [(r.slider, 6) for r in mx._amb_rows[:1]]
-      + [(mx.at.parentWidget(), 7), (mx.play_btn, 8)], "mixer")
+# vòng số bên phải từng dòng: bên trái mỗi dòng là nhãn chữ ("Tiếng gốc clip:", "Chọn nhanh:", "Nghe từ"…)
+def in_mx(w) -> QRect:
+    return rect_in(w, mx).adjusted(-6, -3, 6, 3)  # nhãn chữ sát mép trái khung: khung lùi ra ngoài
+
+
+shoot(mx, [(in_mx(mx.mode_box), 1, "r"), (in_mx(mx.level), 2, "r"),
+           (in_mx(next(iter(mx._presets.values())).parentWidget()), 3, "r"),
+           (mx.music.slider, 4, "r"), (mx.source.slider, 5, "r")] + [(r.slider, 6, "r") for r in mx._amb_rows[:1]]
+      + [(in_mx(mx.at.parentWidget()), 7, "r"), (mx.play_btn, 8, "r")], "mixer")
 
 # 5) tiếng nền
 win._scroll_to(mt.g_amb)
 wait(0.8)
-shoot(mt.g_amb, [(mt.ambient, 1), (mt.a_lib, 2)], "ambient")
+shoot(mt.g_amb, [(mt.ambient, 1, "tr"), (mt.a_lib, 2)], "ambient")
 
 # 6) kiểu Chỉ nhạc: độ dài + số bản
 win.set_mode("music_only")
@@ -205,7 +233,8 @@ win.go_to(1)
 wait(2)
 win._scroll_to(mt.g_length)
 wait(0.8)
-shoot(mt.g_length, [(mt.len_mode, 1), (mt.len_target_wrap, 2), (mt.versions.parentWidget(), 3)], "music_only")
+shoot(mt.g_length, [(mt.len_mode, 1, "r"), (mt.len_target_wrap, 2, "r"),
+                    (rect_in(mt.versions.parentWidget(), mt.g_length).adjusted(-6, -3, 6, 3), 3, "r")], "music_only")
 win.set_mode("video_music")
 wait(1)
 
@@ -217,7 +246,8 @@ g_out = et.out_dir.parentWidget()
 while g_out is not None and not isinstance(g_out, QGroupBox):
     g_out = g_out.parentWidget()
 # hàng đợi đã thành trang riêng (QUEUE_PAGE = 8): ảnh trang Xuất không còn khối hàng đợi — ảnh "queue" riêng
-shoot(win, [(et.g_video, 1), (et.frame_summary.parentWidget(), 2), (et.size_label, 3), (g_out, 4), (et.start_btn, 5),
+frame_row = rect_in(et.frame_summary.parentWidget(), win).adjusted(-6, -3, 6, 3)  # chữ "Khung …" sát mép trái
+shoot(win, [(et.g_video, 1), (frame_row, 2, "tr"), (et.size_label, 3), (g_out, 4), (et.start_btn, 5),
             (et.queue_add_btn, 6)], "export")
 
 # 7b) trang Hàng đợi: vài mục mẫu (xong / đang chạy / lỗi / chờ), đang chạy hàng đợi, chọn mục lỗi
@@ -317,6 +347,88 @@ wait(2.5)
 sp = win.settings_page
 boxes = [b for b in sp.findChildren(QGroupBox) if b.title().startswith(("Thông số", "FFmpeg"))]
 shoot(win, [(b, k + 1) for k, b in enumerate(boxes)] + [(sp.mode_box, len(boxes) + 1)], "settings")
+
+
+# 10) Lọc hình + Đổi tên hàng loạt: thư mục render mẫu (ảnh tô màu có ghi cảnh / bản), dựng trong thư mục tạm
+def render_png(path: Path, scene: int, take: str, hue: int) -> None:
+    from PySide6.QtGui import QLinearGradient
+    img = QImage(960, 540, QImage.Format.Format_RGB32)
+    p = QPainter(img)
+    g = QLinearGradient(0, 0, 960, 540)
+    g.setColorAt(0, QColor.fromHsv(hue % 360, 150, 225))
+    g.setColorAt(1, QColor.fromHsv((hue + 40) % 360, 200, 110))
+    p.fillRect(img.rect(), g)
+    p.setPen(QColor(255, 255, 255, 235))
+    f = QFont("Segoe UI", 54)
+    f.setBold(True)
+    p.setFont(f)
+    p.drawText(img.rect().adjusted(0, -50, 0, -50), Qt.AlignmentFlag.AlignCenter, f"Cảnh {scene}")
+    p.setFont(QFont("Segoe UI", 30))
+    p.drawText(img.rect().adjusted(0, 90, 0, 90), Qt.AlignmentFlag.AlignCenter, f"Bản {take}")
+    p.end()
+    img.save(str(path))
+
+
+render_dir = tmp / "Tap 33 render"
+render_dir.mkdir()
+for sc, takes in ((1, "ABCD"), (2, "AB"), (3, "ABC"), (5, "A")):
+    for k, t in enumerate(takes):
+        render_png(render_dir / f"{sc}_Take{t}.png", sc, t, sc * 70 + k * 22)
+render_png(render_dir / "anh bia.png", 0, "bìa", 300)
+(render_dir / ".chonhinh_rac").mkdir()
+render_png(render_dir / ".chonhinh_rac" / "3_TakeD.png", 3, "D", 260)
+SHOW_DIR = r"D:\Render\Tập 33"  # ảnh không lộ thư mục của máy chụp
+win.go_to(mw.CULL_PAGE)
+wait(0.8)
+cl = win.cull_page
+cl.script_edit.setPlainText("Mở đầu: cô bé đi học\nTrời đổ mưa, cô bé trú dưới mái hiên\nCầu vồng hiện ra\n"
+                            "Cô bé về nhà\nĐi ngủ")
+win.resize(1440, 1060)  # cột phải đủ cao để thấy cả phần cài đặt lọc (không cuộn)
+wait(0.8)
+cl.open_folder(str(render_dir))
+cl.folder_label.set_full_text(SHOW_DIR, SHOW_DIR)
+for _ in range(40):  # ảnh bìa ô lưới dựng ở luồng nền
+    wait(0.25)
+    if cl.view() == "grid" and len(cl.shown_files()) == 4:
+        break
+wait(1.5)
+PAD = (-6, -3, 6, 3)  # dòng chữ sát mép widget: khung lùi ra ngoài, không đè chữ đầu dòng
+tool_r = rect_in(cl.open_btn, win).united(rect_in(cl.trash_btn, win))
+head_r = rect_in(cl.head_label, win).united(rect_in(cl.undo_btn, win)).adjusted(*PAD)
+bar_r = rect_in(cl.grid_hint, win).united(rect_in(cl.trash_all_btn, win)).adjusted(*PAD)
+count_r = rect_in(cl.count_mode_box, win).united(rect_in(cl.script_edit, win)).adjusted(*PAD)
+set_r = rect_in(cl.grid_max_box, win).united(rect_in(cl.sound_box, win)).adjusted(*PAD)
+prog_r = rect_in(cl.progress_label, win).united(rect_in(cl.progress_bar, win)).adjusted(*PAD)
+shoot(win, [(cl.tabs, 1), (tool_r, 2, "tr"), (head_r, 3, "l"), (cl.grid_host, 4, "l"), (bar_r, 5, "l"),
+            (count_r, 6, "tr"), (cl.scene_list, 7, "tr"), (set_r, 8, "tr"), (prog_r, 9, "l")], "cull")
+cl.jump_to(2)  # cảnh 2 còn 2 bản → so 1-vs-1
+for _ in range(40):
+    wait(0.25)
+    if cl.view() == "pair":
+        break
+wait(1.5)
+keys_r = rect_in(cl.keep_both_btn, win).united(rect_in(cl.trash_scene_btn, win))
+keep_r = rect_in(cl.keep_left_btn, win).united(rect_in(cl.keep_right_btn, win))
+shoot(win, [(cl.pair, 1, "l"), (keep_r, 2, "l"), (keys_r, 3, "l")], "cull_pair")
+win.resize(1440, 900)
+wait(0.8)
+
+# 10b) Đổi tên hàng loạt: cảnh 5, 7, 12 + một file không có số cảnh; 02_TakeA.png có sẵn (không trong danh sách)
+ren_dir = tmp / "Tap 34 render"
+ren_dir.mkdir()
+for name, sc, t in (("5_TakeA", 5, "A"), ("5_TakeB", 5, "B"), ("7_TakeA", 7, "A"), ("12_TakeA", 12, "A"),
+                    ("12_TakeC", 12, "C"), ("anh bia", 0, "bìa"), ("02_TakeA", 2, "A")):
+    render_png(ren_dir / f"{name}.png", sc, t, sc * 40)
+win.go_to(mw.RENAME_PAGE)
+wait(0.8)
+rp = win.rename_page
+rp.set_files(sorted(p for p in ren_dir.glob("*.png") if p.name != "02_TakeA.png"), mode="scene")
+wait(1.0)
+add_r = rect_in(rp.add_dir_btn, win).united(rect_in(rp.recursive_chk, win)).adjusted(*PAD)
+num_r = rect_in(rp.start_spin, win).united(rect_in(rp.digits_box, win)).adjusted(*PAD)
+sum_r = rect_in(rp.summary_label, win).adjusted(*PAD)
+shoot(win, [(add_r, 1), (rp.list_stack, 2), (rp.mode_box, 3, "tr"), (rp.template_edit, 4, "tr"), (num_r, 5, "tr"),
+            (rp.no_scene_box, 6, "tr"), (sum_r, 7, "l"), (rp.undo_btn, 8), (rp.run_btn, 9, "tr")], "rename")
 
 win._closing = True
 win.close()
