@@ -35,29 +35,6 @@ FIRST_STEPS = (
 )
 # "Có gì mới" của bản đang chạy — hiện ở đầu trang Tổng quan (sửa cùng lúc với APP_VERSION khi ra bản mới)
 WHATS_NEW = (
-    ("music", "Nhạc chạy từ clip nào: một dòng",
-     "Đầu trang Nhạc: ♪ Nhạc chạy từ clip … tới … · bài đầu …. Hoặc chuột phải khối clip trên dòng thời gian → Nhạc "
-     "bắt đầu / dừng ở clip này, hay kéo mép dải nhạc."),
-    ("film", "Dòng thời gian kiểu Premiere",
-     "Ctrl + lăn chuột để zoom, lăn / kéo để trượt, nút − / + / Vừa khung; vạch phát tự cuộn theo, kéo rê mượt."),
-    ("chip", "Card NVIDIA + AMD giải mã video",
-     "Cắt video, xuất ảnh, tải video giải mã bằng card (NVIDIA CUDA, AMD / Intel D3D11); card không đọc được thì tự "
-     "dùng CPU. Tắt / bật ở Cài đặt."),
-    ("sun", "Giao diện Sáng / Tối, đổi màu hoà dần",
-     "Cài đặt → Giao diện hiển thị → Giao diện: Tối, Sáng hoặc Theo Windows (Windows đổi là app đổi theo). Đổi bộ màu "
-     "hay Sáng / Tối, màu cũ hoà dần sang màu mới, không nháy, không khựng. Mỗi người dùng máy nhớ lựa chọn riêng."),
-    ("waves", "Lọc tạp âm như Premiere",
-     "Bỏ gió, ù nền trong tiếng gốc clip, giữ tiếng bước chân, nước, lửa. Video › Tiếng → Lọc tiếng gốc clip (hoặc Bảng "
-     "trộn âm); lọc riêng file: thanh bên → Lọc tạp âm file…"),
-    ("upload", "Lưu thẳng vào Google Drive an toàn",
-     "Thư mục lưu trên Drive / OneDrive: app xuất ra máy trước rồi tự chép lên khi xong — Drive chỉ nhận file đã hoàn "
-     "chỉnh. Tắt / bật ở Cài đặt → Tuỳ chọn xuất video."),
-    ("save", "Mất điện cũng không mất việc",
-     "Tự lưu sau ~3 giây; bản lưu cũ giữ mỗi giờ một bản (24 giờ), mỗi ngày một bản (7 ngày). Dự án luôn gắn đúng file — "
-     "Ctrl+S không ghi đè nhầm dự án khác."),
-)
-# "Có gì mới" của bản sau (chưa phát hành, chưa hiện ở đâu) — đổi vào WHATS_NEW khi tăng APP_VERSION
-WHATS_NEW_NEXT = (
     ("crop", "Đổi tỉ lệ hàng loạt",
      "Kéo cả thư mục 500 video vào thẻ Đổi tỉ lệ → chọn 1:1 → bấm Đổi tỉ lệ: ra 500 bản 1:1 / 9:16 / 4:5 / 16:9, có "
      "ảnh xem trước Nền mờ / Cắt. Thanh bên → Cắt & đổi tỉ lệ."),
@@ -83,6 +60,8 @@ WHATS_NEW_NEXT = (
      "Thanh bên → Đổi tên hàng loạt: 5_TakeA → 01_TakeA theo cảnh hoặc mỗi file một số, thấy tên mới ngay khi gõ "
      "mẫu. Trùng tên thì thêm (2), không ghi đè; hoàn tác được cả sau khi tắt app."),
 )
+# "Có gì mới" của bản sau (chưa phát hành, chưa hiện ở đâu) — đổi vào WHATS_NEW khi tăng APP_VERSION
+WHATS_NEW_NEXT = ()
 SHORTCUTS = (("Space", "Phát / dừng"), ("F1", "Hướng dẫn"), ("Ctrl+S", "Lưu dự án"), ("Ctrl+Z", "Hoàn tác"),
              ("Ctrl+D", "Nhân bản dòng"), ("Ctrl+F", "Tìm"))
 

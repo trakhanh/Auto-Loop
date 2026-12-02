@@ -6,7 +6,7 @@
 
 **Ghép và loop clip + nhạc thành video YouTube dài hàng giờ — tải video từ YouTube, TikTok, Douyin, Bilibili…, chia đoạn, xuất ảnh — xem trước ngay trong app, xuất nhanh bằng card đồ hoạ.**
 
-<sub>By Khánh Trà · Ứng dụng Windows · Giao diện tiếng Việt · Bản mới nhất: <b>2.0.4</b></sub>
+<sub>By Khánh Trà · Ứng dụng Windows · Giao diện tiếng Việt · Bản mới nhất: <b>2.1.0</b></sub>
 
 <br>
 
@@ -35,6 +35,8 @@
 
 ## Có gì mới ở 2.0
 
+> **2.1.0** · <b>Lọc hình</b> (giữ bản đẹp, loại bản xấu theo cảnh — như ChonHinh, phím in trên nút) và <b>Đổi tên hàng loạt</b> (thấy tên mới ngay khi gõ, không ghi đè, hoàn tác được) trong thanh bên → Công cụ nhanh. <b>Đổi tỉ lệ hàng loạt</b>: kéo 500 video vào là ra 500 bản 1:1 / 9:16 / 4:5. Giao diện gọn lại: Hàng đợi thành trang riêng, cài đặt Video nằm dưới trình phát, khung xuất gộp ở thẻ Khung hình.
+>
 > **2.0.4** · <b>Trộn nhiều bản từ cùng một bộ clip, không phải thêm lại</b>: thêm vào hàng đợi xong bấm <b>Trộn bản mới (giữ nguyên clip)</b> — chỉ đổi số mầm và tên — hoặc <b>Thêm nhiều bản trộn khác nhau</b> một lượt. <b>Ghim clip</b> khi trộn ngẫu nhiên (chuột phải → Ghim): clip luôn đứng đúng chỗ, ở đầu, cuối hay giữa. <b>Mỗi bản một clip mở đầu riêng</b>: đánh dấu các clip mở đầu, bản 1 mở đầu A, bản 2 mở đầu B… Thêm vào hàng đợi giờ <b>hỏi tên mục</b> (tên tự tăng: Tập 2, Bản trộn 3…), đổi tên ngay trong hàng đợi (F2).
 
 > **2.0.3** · Sửa lỗi hiện hộp <b>“Có lỗi bất ngờ”</b> (Internal C++ object … QScrollBar already deleted) khi lăn chuột đúng lúc một vùng cuộn đóng lại / dựng lại: hiệu ứng cuộn mượt giờ tự dừng.
