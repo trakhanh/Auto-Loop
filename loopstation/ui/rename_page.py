@@ -570,9 +570,16 @@ class RenamePage(QWidget):
             if k in done:
                 continue
             done.add(k)
-            for tmp, dest in renamer.recover_leftovers(d):
+            res = renamer.recover(d)
+            for tmp, dest in res.done:
                 self._log(f"Khôi phục {tmp.name} → {dest.name}")
-                n += 1
+            for text in res.notes + res.errors:
+                self._log(text)
+                self.notice.emit(text, "warn")
+            if not res.notes:  # lượt bị ngắt giữa chừng đã có câu báo riêng
+                n += len(res.done)
+            if res.done or res.errors:
+                self._refresh_undo()
         return n
 
     def add_paths(self, paths: list[str]) -> None:
@@ -958,6 +965,10 @@ class RenamePage(QWidget):
             return
         n, when, where = self._batch_info(batch)
         text = f"Trả {n} file{where} về tên cũ?" + (f"\n(lần đổi tên lúc {when})" if when else "")
+        lost = self._progress_dirs(batch)
+        if lost:
+            text += ("\n\nTiến độ lọc ở Lọc hình của thư mục " + ", ".join(f"“{d.name}”" for d in lost)
+                     + " sẽ bị xoá vì số cảnh đổi (file không bị đụng).")
         if QMessageBox.question(self, "Hoàn tác đổi tên", text) != QMessageBox.StandardButton.Yes:
             return
         self._set_busy(True)
@@ -988,6 +999,17 @@ class RenamePage(QWidget):
             pass
         return len(pairs), _when(str(batch.get("time", ""))), where
 
+    @staticmethod
+    def _progress_dirs(batch: dict) -> list[Path]:
+        """Các thư mục của lượt đổi tên đang có tiến độ lọc (hoàn tác sẽ xoá)."""
+        dirs: dict[Path, None] = {}
+        for pair in batch.get("pairs") or []:
+            try:
+                dirs[Path(pair[1]).parent] = None
+            except (TypeError, IndexError):
+                pass
+        return [d for d in dirs if (d / culling.PROGRESS_FILE).exists()]
+
     def _after(self, res, verb: str) -> None:
         """Sau khi đổi / hoàn tác: bảng mang tên mới (quét lại), lỗi từng file vào nhật ký, báo kết quả."""
         moved = {self._key(old): new for old, new in res.done}
@@ -995,32 +1017,38 @@ class RenamePage(QWidget):
         swept: set[str] = set()
         files: list[Path] = []
         seen: set[str] = set()
+        # tick và tên gõ tay dựng mới từ bản cũ: tên mới của file này có thể là tên cũ của file kia
+        enabled: set[Path] = set()
+        overrides: dict[Path, str] = {}
         for p in self._files:
             new = moved.get(self._key(p))
+            was_on = p in self._enabled
+            typed = self._overrides.get(p) if new is None else None  # đã đổi tên: tên gõ tay dùng xong
             if new is not None:
-                was_on = p in self._enabled
-                self._enabled.discard(p)
-                self._overrides.pop(p, None)  # tên gõ tay đã dùng xong
                 if new.name.endswith(renamer.TMP_SUFFIX):  # không bao giờ hiện dòng ".ktls_tmp": khôi phục ngay
                     new = self._unstick(new, fixed, swept)
                     if new is None:
                         continue
-                if was_on:
-                    self._enabled.add(new)
                 p = new
             k = self._key(p)
             if k not in seen:
                 seen.add(k)
                 files.append(p)
-        self._files = files
+                if was_on:
+                    enabled.add(p)
+                if typed is not None:
+                    overrides[p] = typed
+        self._files, self._enabled, self._overrides = files, enabled, overrides
         self._keys = {self._key(p) for p in files}
         self._drop_missing(rebuild=False)
         self._rebuild()
         stamp = datetime.now().strftime("%H:%M")
         n = len(res.done)
-        for e in res.errors:
+        for e in res.errors + res.notes:
             self._log(e)
         msg = f"{verb} {n} file" + (f" · {len(res.errors)} lỗi (xem nhật ký)" if res.errors else "")
+        if not n and res.errors:  # không đổi được file nào: nói thẳng lý do
+            msg = res.errors[0] + (f" · và {len(res.errors) - 1} lỗi khác (xem nhật ký)" if len(res.errors) > 1 else "")
         self._log(f"{stamp}  {msg}")
         self.result_label.setText(msg)
         theme.tag(self.result_label, tone="warn" if res.errors else "success")

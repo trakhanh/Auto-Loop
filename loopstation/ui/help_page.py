@@ -201,6 +201,8 @@ lại — xem <a href='topic:doiten'>Đổi tên hàng loạt</a>).</p>""" + box
 đã chỉnh. App giữ thêm các bản lưu cũ hơn: <b>5 bản gần nhất</b>, mỗi giờ một bản trong 24 giờ qua, mỗi ngày một bản trong 7 ngày qua, và bản lúc mở app — sửa nhầm phát hiện muộn vẫn lấy lại được.</li>
 <li><b>App bị tắt ngang</b>: mở lại sẽ thấy dải báo <i>“Lần trước app bị tắt đột ngột… đã khôi phục dự án lúc 15:42”</i>.
 Muốn lấy bản cũ hơn: bấm <b>Bản lưu trước…</b> (tên file là ngày giờ lưu).</li>
+<li><b>Ctrl+S hỏi lưu file mới</b> (Lưu thành…) sau khi mở <b>Bản lưu trước…</b>, chọn <b>Video mới, bảng trống</b> hoặc bấm
+<b>Sửa mục</b> ở Hàng đợi — để không ghi đè dự án đang mở trước đó.</li>
 <li><b>Hàng đợi đang chạy dở</b>: mở lại app sẽ hỏi <i>“Lần trước hàng đợi đang chạy dở — còn N video”</i>. Bấm
 <b>Chạy tiếp ngay</b>, hoặc để yên <b>60 giây</b> app tự chạy tiếp (máy chạy qua đêm mà Windows tự khởi động lại thì sáng
 ra vẫn xong). <b>Để sau</b>: hàng đợi giữ nguyên, chạy lúc nào cũng được. Clip đã chuẩn hoá vẫn còn trong bộ nhớ đệm nên
@@ -683,7 +685,9 @@ topic("hangdoi", "Xuất file", "queue", "Hàng đợi (xuất qua đêm)", hero
     ("Thông báo", "hàng đợi xong thì Windows hiện thông báo ở góc màn hình — đi đâu cũng biết.")], ("Việc", "Cách làm")) + """
 <ul>
 <li>Máy <b>không tự ngủ</b> khi đang xuất (màn hình vẫn tắt bình thường).</li>
-<li>Tên file trùng tự thêm <code>_2</code>, <code>_3</code>. Đóng app giữa chừng: mục đang dở quay về <b>Chờ</b> — mở lại app và bấm
+<li>Tên file trùng tự thêm <code>_2</code>, <code>_3</code>. Tới lúc xuất mà file cùng tên đã có sẵn thì app lưu thành tên
+khác còn trống và báo tên mới — không ghi đè.</li>
+<li>Đóng app giữa chừng: mục đang dở quay về <b>Chờ</b> — mở lại app và bấm
 <b>Chạy hàng đợi</b> để chạy tiếp.</li>
 <li>Hàng đợi trống: trang ghi <i>Thêm dự án đang làm ở trang Xuất, hoặc Xuất hàng loạt từ thư mục</i> kèm hai nút
 <b>Sang trang Xuất</b> · <b>Xuất hàng loạt…</b> (xem chủ đề <a href='topic:hangloat'>Xuất hàng loạt</a>).</li>
@@ -761,27 +765,33 @@ topic("filekem", "Xuất file", "file_plus", "File kèm: tracklist, mốc cho ed
 topic("taivideo", "Công cụ", "download", "Tải video", hero(
     "Tải video", "Lưu video YouTube, TikTok, Bilibili, X, Facebook, Instagram… về máy để tham khảo hoặc đăng lại.",
     (("Mở trang Tải video", "app:download"),)) + steps([
-    ("Dán link", "một hoặc nhiều link, mỗi dòng một link. Link danh sách phát / kênh cũng được."),
-    ("Bấm Đọc link", "xem trước tên, thời lượng. Kênh hiện thành một nhóm, tick sẵn 50 video đầu "
-                     "(bấm đúp <b>Hiện thêm…</b> để đọc thêm)."),
-    ("Bấm Tải N video", "tải lần lượt, thanh tiến độ chạy ở từng video và thanh tổng phía dưới; video lỗi báo đỏ "
+    ("Dán link", "một hoặc nhiều link, mỗi dòng một link. Link danh sách phát / kênh cũng được. Dán xong là app <b>tự "
+                 "đọc</b>; chỉ khi gõ tay mới cần bấm <b>Đọc link</b>."),
+    ("Tick video muốn lấy", "danh sách hiện ảnh bìa, tên, thời lượng. Kênh hiện thành một nhóm, tick sẵn 50 video đầu "
+                            "(bấm đúp <b>Hiện thêm…</b> để đọc thêm)."),
+    ("Bấm Tải N video", "tải lần lượt từng video, thanh tiến độ chạy ở từng video và thanh tổng phía dưới; video lỗi báo đỏ "
                         "kèm lý do (rê chuột vào ⓘ), video khác vẫn tải tiếp. Video đã có trong thư mục được bỏ qua.")]) + legend([
     ("Định dạng & chất lượng", "cột <b>Cài đặt tải</b> bên phải: MP4 · MKV gốc · MP3 · M4A; Cao nhất / 1080p / "
-                               "720p / 480p (MP3: 320 / 192 / 128 kbps). Bật <b>Luôn ra H.264</b> (mặc định): trang "
+                               "720p / 480p (MP3: 320 / 192 / 128 kbps). Để sẵn MP4 · 1080p. Bật <b>Luôn ra H.264</b> (mặc định): trang "
                                "chỉ có H.265 / AV1 (TikTok, Bilibili, YouTube 2K/4K) thì app tự chuyển sang H.264 "
                                "bằng card đồ hoạ — mở được Premiere, CapCut."),
+    ("Lưu vào", "mặc định <code>Videos\\KT Loop Station</code>, bấm <b>Đổi</b> để chọn chỗ khác. Tên file: "
+                "<i>Nền tảng – Tiêu đề [mã video]</i>."),
     ("Lưu kèm", "ảnh bìa (.jpg), tiêu đề + mô tả (.txt) cạnh video; tự mở thư mục khi xong."),
     ("Danh sách", "ô <b>Lọc</b> theo tên / kênh, lọc theo nền tảng, trạng thái (Chờ · Đang tải · Đã tải · Lỗi); "
                   "<b>Chọn tất cả</b> và <b>Chọn nhanh ▾</b> (chưa tải, lỗi, đã tải, đảo lựa chọn) áp cho các video "
                   "đang hiện; <b>Xoá đã chọn</b> bỏ khỏi danh sách (file đã tải vẫn giữ)."),
-    ("Thanh dưới cùng", "<b>Chỉ tải đoạn…</b>: bôi đen một video trong danh sách rồi bấm, gõ từ phút nào tới phút nào "
+    ("Thanh dưới cùng", "<b>Chỉ tải đoạn…</b>: bôi đen một video trong danh sách rồi bấm, gõ từ phút nào tới phút nào, "
+                        "ví dụ <code>1:00</code> → <code>2:30</code>; đoạn có tên file riêng, không đè bản cả video "
                         "(chưa bôi đen thì nút mờ; chuột phải video cũng có). Cạnh đó là <b>Mở thư mục</b> và nút "
                         "<b>Tải video</b>."),
     ("Douyin", "app tự mở trang bằng <b>trình duyệt riêng trong app</b> (chạy ngầm, không cần đăng nhập) để lấy video. "
                "Nếu Douyin hỏi xác minh, một cửa sổ hiện ra: kéo thanh theo hướng dẫn, xong app tải tiếp. "
                "Link trang cá nhân (/user/…) chưa hỗ trợ — dán link từng video."),
     ("Nâng cao", "phụ đề, mẫu tên file (có <b>Số thứ tự – Tiêu đề</b> cho danh sách phát), thư mục con theo kênh, "
-                 "tải cùng lúc 2–3 video, giới hạn tốc độ, số video mỗi lần đọc kênh, bỏ tick video quá dài."),
+                 "tải cùng lúc 2–3 video (mặc định 1), giới hạn tốc độ, số video mỗi lần đọc kênh, bỏ tick video quá dài. "
+                 "<b>Tham số thêm cho yt-dlp</b>: cho người rành, ví dụ <code>--no-mtime</code> — gõ sai là tải lỗi, "
+                 "không chắc thì để trống."),
     ("Đăng nhập", "Facebook, Instagram (đôi khi X) bắt đăng nhập; <b>Bilibili</b> chưa đăng nhập chỉ cho tới 720p "
                   "(đăng nhập: 1080p; 1080p+ / 4K cần hội viên 大会员). Bấm <b>Đăng nhập…</b> ở cột Cài đặt tải → "
                   "đăng nhập tài khoản của bạn trong trình duyệt của app → <b>Xong</b>; app tự dùng đăng nhập đó "
@@ -801,7 +811,8 @@ topic("doitile", "Công cụ", "crop", "Đổi tỉ lệ hàng loạt (500 video
     ("Chọn tỉ lệ", "<b>Tỉ lệ</b>: 9:16 · 1:1 · 4:5 · 16:9 (mặc định 1:1). <b>Cỡ khung</b>: 1080 (mặc định) · 720 · "
                    "Theo video gốc. <b>Lấp khung</b>: bấm một ô ảnh xem trước."),
     ("Bấm Đổi tỉ lệ", "nút ghi số video, ví dụ <b>Đổi tỉ lệ 500 video</b>. Tiến độ ở từng dòng; <b>Dừng</b> giữ các file "
-                      "đã xong, bấm <b>Chạy lại</b> để làm tiếp.")]) + img("reframe", "Thẻ Đổi tỉ lệ với vài video ngang, "
+                      "đã xong, nút ghi số video còn lại (ví dụ <b>Đổi tỉ lệ 180 video</b>) — bấm để làm tiếp, video "
+                      "đang dở làm lại từ đầu.")]) + img("reframe", "Thẻ Đổi tỉ lệ với vài video ngang, "
                                                                            "khung ra 1:1 · 1080.") + legend([
     ("Thẻ trên cùng", "<b>Chia đoạn</b> · <b>Đổi tỉ lệ</b> · <b>Xuất ảnh</b> — ba thẻ dùng chung một danh sách video."),
     ("Danh sách video", "<b>Thêm video</b> / <b>Thêm thư mục</b> / kéo thả; ô <b>Cả thư mục con</b> lấy cả video trong thư "
@@ -816,7 +827,8 @@ topic("doitile", "Công cụ", "crop", "Đổi tỉ lệ hàng loạt (500 video
                   "Video ngang và dọc lẫn nhau: <i>giữ trái/trên</i> là giữ bên trái với video ngang, giữ phía trên với video dọc."),
     ("Lưu vào", "mặc định <code>Videos\\KT Loop Station\\Đổi tỉ lệ</code>, bấm <b>Đổi</b> để chọn chỗ khác. Tất cả file ra "
                 "chung một thư mục; tick <b>Mở thư mục khi xong</b> nếu muốn."),
-    ("Nút chạy", "<b>Đổi tỉ lệ</b> / <b>Đổi tỉ lệ 500 video</b>; đang chạy thành <b>Dừng</b>.")]) + """
+    ("Nút chạy", "<b>Đổi tỉ lệ</b> / <b>Đổi tỉ lệ 500 video</b>; đang chạy thành <b>Dừng</b>. Mọi video đã xong thì thành "
+                 "<b>Chạy lại</b> (làm lại tất cả, ra file mới).")]) + """
 <h2>File ra tên gì, nằm đâu?</h2>""" + examples([
     ("a.mp4 → a 1x1.mp4", "tên gốc + tỉ lệ: <code>1x1</code>, <code>9x16</code>, <code>4x5</code>, <code>16x9</code>"),
     ("a 1x1 (2).mp4", "đã có file cùng tên thì thêm (2), (3)… — <b>không bao giờ ghi đè</b>"),
@@ -842,9 +854,9 @@ topic("catvideo", "Công cụ", "scissors", "Cắt & đổi tỉ lệ: chia đo�
     ("Chọn cách làm", "thẻ <b>Chia đoạn</b>: chia N phần · mỗi đoạn dài cố định · dài ngẫu nhiên A–B · theo mốc · "
                       "theo khoảng A-B. Thẻ <b>Xuất ảnh</b>: tổng số ảnh · mỗi N giây · mỗi N khung · theo chuyển "
                       "động. Dòng <b>Dự kiến</b> báo trước số đoạn / số ảnh; gõ sai mốc thì báo đỏ."),
-    ("Bấm Bắt đầu", "tiến độ ở từng video và thanh tổng; <b>Dừng</b> giữ các đoạn đã xong, chạy lại thì làm lại "
-                    "đúng chỗ cũ. File ra: <code>Tên_01.mp4</code>, <code>Tên_0001.jpg</code>, không ghi đè file có "
-                    "sẵn.")]) + legend([
+    ("Bấm Bắt đầu", "tiến độ ở từng video và thanh tổng; <b>Dừng</b> giữ các đoạn đã xong; chạy lại thì video "
+                    "đang dở làm lại từ đầu, ở đúng chỗ cũ (chọn thư mục lưu khác thì làm mới ở thư mục đó). File ra: "
+                    "<code>Tên_01.mp4</code>, <code>Tên_0001.jpg</code>, không ghi đè file có sẵn.")]) + legend([
     ("Chế độ xuất", "<b>Chính xác</b>: cắt đúng từng giây, đổi được tỉ lệ khung. <b>Nhanh</b>: chép nguyên, gần như "
                     "tức thì, có thể lệch 1–2 giây, không đổi được tỉ lệ."),
     ("Tỉ lệ khung hình", "Giữ nguyên · 9:16 · 16:9 · 1:1 · 4:5. Chọn tỉ lệ khác thì ô <b>Khi đổi tỉ lệ</b> có 5 ô ảnh "
@@ -861,7 +873,8 @@ topic("lochinh", "Công cụ", "cull", "Lọc hình: giữ bản đẹp, loại 
                 "loại bản xấu — từng cảnh một, bằng phím 1, 2, 3… Thanh bên → Lọc hình.",
     (("Mở trang Lọc hình", "app:cull"),)) + steps([
     ("Mở thư mục", "kéo thả thư mục render vào trang (hoặc bấm <b>Mở thư mục…</b>). App nhóm file theo <b>số đầu tên</b>: "
-                   "<code>1_TakeA.mp4</code>, <code>01_TakeB.png</code> = cảnh 1. Ảnh và video đều được."),
+                   "<code>1_TakeA.mp4</code>, <code>01_TakeB.png</code> = cảnh 1. Chỉ nhận <b>mp4, mov, avi, mkv, wmv, jpg, "
+                   "jpeg, png</b>; file loại khác không hiện."),
     ("Lọc từng cảnh", "cảnh có hơn 2 bản hiện thành <b>lưới</b>: bấm số trên ô để loại ô đó. Còn 2 bản thì "
                       "<b>so 1-vs-1</b>: phím <b>1</b> giữ trái, <b>2</b> giữ phải… Còn 1 bản là xong, app tự sang cảnh sau."),
     ("Xong", "màn <b>Đã lọc xong</b> báo cảnh nào còn thiếu. Bấm <b>Xuất báo cáo</b>, <b>Chép file đã giữ…</b> hoặc "
@@ -909,8 +922,9 @@ topic("lochinh", "Công cụ", "cull", "Lọc hình: giữ bản đẹp, loại 
 đang lọc. Rác đã có file cùng tên thì thêm <code>_1</code>, <code>_2</code>.</li>
 <li><b>Ctrl+Z</b> (hoặc nút <b>Hoàn tác</b>) trả file về đúng chỗ cũ, kèm ghi chú của file. Chỗ cũ đã có file cùng tên
 thì file trả về thành <code>tên (2)</code> — không ghi đè.</li>
-<li><b>Dọn rác tạm</b>: đưa cả thư mục rác vào <b>Thùng rác Windows</b> để lấy lại dung lượng, có hỏi trước. Sau đó
-không hoàn tác trong app được nữa, nhưng vẫn khôi phục được từ Thùng rác Windows.</li>
+<li><b>Dọn rác tạm</b>: đưa mọi ảnh / video trong thư mục rác vào <b>Thùng rác Windows</b> để lấy lại dung lượng, có hỏi trước. Sau đó
+không hoàn tác trong app được nữa, nhưng vẫn khôi phục được từ Thùng rác Windows. Ổ không có Thùng rác (USB, ổ mạng) thì app <b>không dọn</b>, để khỏi
+xoá hẳn file — bạn mở <code>.chonhinh_rac</code> và tự xử lý.</li>
 <li>File đang phát trong trang: app tự dừng và nhả file rồi mới chuyển. File đang mở ở phần mềm khác thì app báo tên
 file — đóng phần mềm đó rồi thử lại.</li>
 </ul>
@@ -941,7 +955,8 @@ topic("doiten", "Công cụ", "rename", "Đổi tên hàng loạt", hero(
                          "ngay trong bảng trước khi đổi. Thanh bên → Đổi tên hàng loạt.",
     (("Mở trang Đổi tên hàng loạt", "app:rename"),)) + steps([
     ("Thêm file", "kéo thả thư mục hoặc file vào trang (hoặc <b>Thêm thư mục</b> / <b>Thêm file</b>). Tick <b>Cả thư mục "
-                  "con</b> để lấy cả thư mục bên trong. Từ Lọc hình: bấm <b>Sang Đổi tên</b>."),
+                  "con</b> để lấy cả thư mục bên trong. Chỉ nhận <b>mp4, mov, avi, mkv, wmv, jpg, jpeg, png</b>. Từ Lọc hình: "
+                  "bấm <b>Sang Đổi tên</b>."),
     ("Chọn cách đặt tên", "cột <b>Tên mới</b> đổi ngay khi gõ mẫu tên hay đổi cách đánh số. Chữ xanh = sẽ đổi, mờ = giữ "
                           "nguyên, vàng = trùng tên, đỏ = lỗi."),
     ("Bấm Đổi tên N file", "app hỏi lại một lần, kèm danh sách tên cũ → tên mới. Xong thì bảng mang tên mới; sai thì "
@@ -982,7 +997,8 @@ topic("doiten", "Công cụ", "rename", "Đổi tên hàng loạt", hero(
 <li><b>Tên không dùng được</b> (có ký tự <code>\\ / : * ? " &lt; &gt; |</code>, tên trống, CON, NUL…): chữ đỏ kèm lý do;
 sửa tên hoặc bỏ tick dòng đó.</li>
 <li><b>Hoàn tác</b> (nút hoặc <span class="k">Ctrl+Z</span>, có hỏi lại): trả cả lần đổi trước về tên cũ —
-<b>kể cả sau khi tắt app mở lại</b> (app nhớ 20 lần đổi gần nhất). File đã bị xoá / đổi tên ở chỗ khác thì bỏ qua và
+<b>kể cả sau khi tắt app mở lại</b> (app nhớ 20 lần đổi gần nhất). App bị tắt ngang
+đúng lúc đang đổi tên thì lần mở thư mục đó sau, app trả các file về tên cũ và báo. File đã bị xoá / đổi tên ở chỗ khác thì bỏ qua và
 ghi vào <b>Nhật ký</b> dưới bảng.</li>
 <li>Đổi chéo tên (a thành b, b thành a) cũng được, không mất file. File đang mở ở phần mềm khác thì giữ tên cũ và báo
 trong nhật ký.</li>
@@ -1034,7 +1050,7 @@ lưu nằm trên Drive. Tắt thì ghi thẳng lên Drive như thư mục thư�
 
 topic("dulieu", "Khác", "folder", "Cài app, cập nhật & dữ liệu", hero(
     "Cài app, cập nhật & dữ liệu", "Cài lên máy mới, lên bản mới, và biết app lưu dữ liệu ở đâu.") + steps([
-    ("Tải bộ cài", "File <code>KTLoopStation-Setup.exe</code> (~190 MB) từ trang tải của app."),
+    ("Tải bộ cài", "File <code>KTLoopStation-Setup.exe</code> (~290 MB) từ trang tải của app."),
     ("Mở file", "Hiện khung xanh <i>Windows protected your PC</i>: bấm <b>More info</b> → <b>Run anyway</b>."),
     ("Next → Install → Finish", "Mở app bằng biểu tượng <b>KT Loop Station</b> trên màn hình nền hoặc menu Start.")]) + """
 <ul>

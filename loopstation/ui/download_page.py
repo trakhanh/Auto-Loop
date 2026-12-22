@@ -698,7 +698,7 @@ class DownloadPage(QWidget):
         title = QLabel("Chưa có video nào")
         title.setObjectName("h2")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        steps = QLabel("<b>1.</b> Dán link vào ô phía trên &nbsp;&nbsp; <b>2.</b> Bấm <b>Đọc link</b> để xem trước "
+        steps = QLabel("<b>1.</b> Dán link vào ô phía trên &nbsp;&nbsp; <b>2.</b> App tự đọc và cho xem trước "
                        "&nbsp;&nbsp; <b>3.</b> Tick video muốn lấy rồi bấm <b>Tải</b>")
         steps.setObjectName("muted")
         steps.setWordWrap(True)
@@ -1659,7 +1659,7 @@ class DownloadPage(QWidget):
             e = self.queue.next_pending()
             if e is None:
                 break
-            found = downloader.find_existing(folder, e.vid, self.opts.fmt) if not e.section else None
+            found = downloader.find_existing(folder, e.vid, self.opts.fmt, e.section)
             if found is not None:
                 e.status, e.checked, e.path = "exists", False, str(found)
                 self._paint(e)
@@ -1682,7 +1682,10 @@ class DownloadPage(QWidget):
         self.grabber().grab(e.url)
 
     def _dy_regrab(self, e: dq.Entry) -> None:
-        if e.status != "running" or id(e) not in self._cancels or self._cancels[id(e)].is_set():
+        if e.status != "running" or id(e) not in self._cancels:
+            return
+        if self._cancels[id(e)].is_set():  # đã bấm Dừng: báo kết thúc, không thì trang kẹt ở "Dừng"
+            self._on_finished(e, None, CANCELLED, "")
             return
         e.media_url, e.media_at = "", 0.0
         self._on_stage(e, "Đang mở lại trang Douyin…")
@@ -1738,14 +1741,16 @@ class DownloadPage(QWidget):
         except FileNotFoundError:
             ff = "ffmpeg"
         opts = Options(**vars(self.opts))
-        args = downloader.download_args(e.url, folder, opts, login, cookies, ff,
+        work = downloader.work_dir(folder, e.vid, e.section) if downloader.makes_audio(opts) else ""
+        args = downloader.download_args(e.url, work or folder, opts, login, cookies, ff,
                                         str(dl_tools.deno_path()), e.section, e.index)
         exe, enc = self._exe(), self._h264_enc
 
         def run() -> None:
             try:
                 res = downloader.run_download(exe, args, lambda p: self.b.progress.emit(e, p),
-                                              lambda s: self.b.stage.emit(e, s), cancel, login, e.vid)
+                                              lambda s: self.b.stage.emit(e, s), cancel, login, e.vid,
+                                              home=folder if work else "")
                 if opts.desc and res.meta:
                     try:
                         downloader.write_meta_txt(res.path, res.meta)
@@ -1924,9 +1929,47 @@ def _video_codec(path: Path) -> str:
 
 def dy_download(e, data: dict, opts: Options, folder: Path, cancel: threading.Event, enc: str, meta: dict,
                 on_progress, on_stage) -> downloader.Result:
-    """Một video Douyin: tải file gốc → (cắt đoạn) → định dạng (MP3 / M4A / MKV) → H.264 nếu cần → mô tả / ảnh bìa."""
+    """Một video Douyin: tải file gốc → (cắt đoạn) → định dạng (MP3 / M4A / MKV) → H.264 nếu cần → mô tả / ảnh bìa.
+    Làm trên file tạm, xong mới đặt tên thật: không đụng bản đã tải trước đó (cả video, đoạn khác, MP4)."""
     folder.mkdir(parents=True, exist_ok=True)
-    out = folder / douyin.out_name(e.title, e.vid, opts, e.index, str(folder))
+    final = folder / douyin.out_name(e.title, e.vid, opts, e.index, str(folder), e.section)
+    out = final.with_name(final.stem + ".temp.mp4")
+    cut, conv = final.with_name(final.stem + ".temp.cut.mp4"), final.with_name(final.stem + ".temp." + opts.fmt)
+    try:
+        path, codec = _dy_make(e, data, opts, out, cut, conv, cancel, enc, on_progress, on_stage)
+        dst = downloader.free_name(final.with_suffix(path.suffix))
+        path.rename(dst)
+        path = dst
+    finally:
+        for p in {out, cut, conv}:
+            try:
+                p.unlink(missing_ok=True)
+            except OSError:
+                pass
+    if opts.desc:
+        try:
+            downloader.write_meta_txt(str(path), meta)
+        except OSError:
+            pass
+    poster = data.get("poster") or ""
+    if opts.thumb and poster.lower().startswith(("http://", "https://")):
+        raw = path.with_name(path.stem + ".poster")
+        try:
+            douyin.download(poster, raw, data.get("ua", ""), None, cancel)
+            _ff(["-i", str(raw), "-frames:v", "1", str(path.with_suffix(".jpg"))], cancel)
+        except Exception:  # noqa: BLE001 — không có ảnh bìa thì thôi
+            pass
+        finally:
+            try:
+                raw.unlink(missing_ok=True)
+            except OSError:
+                pass
+    return downloader.Result(str(path), codec)
+
+
+def _dy_make(e, data: dict, opts: Options, out: Path, cut: Path, conv: Path, cancel: threading.Event, enc: str,
+             on_progress, on_stage) -> tuple[Path, str]:
+    """Tải và xử lý trên các file tạm `out`, `cut`, `conv`; trả về (file tạm đã xong, nhãn codec)."""
     t0, last = time.monotonic(), [0]
 
     def prog(done: int, total: int) -> None:
@@ -1940,40 +1983,20 @@ def dy_download(e, data: dict, opts: Options, folder: Path, cancel: threading.Ev
     if e.section:
         a, b = e.section.split("-")
         on_stage("Đang cắt đoạn…")
-        tmp = out.with_name(out.stem + ".cut.mp4")
-        _ff(["-ss", a, "-to", b, "-i", str(out), "-c", "copy", "-movflags", "+faststart", str(tmp)], cancel)
-        tmp.replace(out)
-    path, codec = out, ""
+        _ff(["-ss", a, "-to", b, "-i", str(out), "-c", "copy", "-movflags", "+faststart", str(cut)], cancel)
+        cut.replace(out)
     if opts.fmt in ("mp3", "m4a"):
         on_stage("Đang tách tiếng…")
-        dst = out.with_suffix("." + opts.fmt)
         codec_args = ["-c:a", "libmp3lame", "-b:a", f"{opts.audio_q}k"] if opts.fmt == "mp3" else ["-c:a", "copy"]
-        _ff(["-i", str(out), "-vn", *codec_args, str(dst)], cancel)
-        out.unlink(missing_ok=True)
-        path = dst
-    elif opts.fmt == "mkv":
-        dst = out.with_suffix(".mkv")
-        _ff(["-i", str(out), "-c", "copy", str(dst)], cancel)
-        out.unlink(missing_ok=True)
-        path = dst
-    else:
-        codec = downloader.codec_label(_video_codec(out))
-        if downloader.needs_h264(opts, codec):
-            on_stage("Đang chuyển sang H.264…")
-            downloader.convert_to_h264(str(out), enc, cancel,
-                                       lambda f: on_stage(f"Đang chuyển sang H.264… {int(f * 100)}%"))
-            codec = ""
-    if opts.desc:
-        try:
-            downloader.write_meta_txt(str(path), meta)
-        except OSError:
-            pass
-    poster = data.get("poster") or ""
-    if opts.thumb and poster.lower().startswith(("http://", "https://")):
-        try:
-            raw = douyin.download(poster, path.with_name(path.stem + ".poster"), data.get("ua", ""), None, cancel)
-            _ff(["-i", str(raw), "-frames:v", "1", str(path.with_suffix(".jpg"))], cancel)
-            raw.unlink(missing_ok=True)
-        except Exception:  # noqa: BLE001 — không có ảnh bìa thì thôi
-            pass
-    return downloader.Result(str(path), codec)
+        _ff(["-i", str(out), "-vn", *codec_args, str(conv)], cancel)
+        return conv, ""
+    if opts.fmt == "mkv":
+        _ff(["-i", str(out), "-c", "copy", str(conv)], cancel)
+        return conv, ""
+    codec = downloader.codec_label(_video_codec(out))
+    if downloader.needs_h264(opts, codec):
+        on_stage("Đang chuyển sang H.264…")
+        downloader.convert_to_h264(str(out), enc, cancel,
+                                   lambda f: on_stage(f"Đang chuyển sang H.264… {int(f * 100)}%"))
+        codec = ""
+    return out, codec

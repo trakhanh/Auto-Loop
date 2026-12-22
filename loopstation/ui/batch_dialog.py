@@ -730,7 +730,10 @@ class BatchDialog(QDialog):
         if rel.startswith(".."):
             return out
         first = rel.replace("\\", "/").split("/")[0]
-        if first == "." and not self.template.export.own_folder:
+        # thư mục cha chứa file trực tiếp (không có thư mục con): chính nó được quét
+        flat = any(os.path.normcase(os.path.abspath(j.folder)) == os.path.normcase(os.path.abspath(parent))
+                   for j in self._scanned_jobs)
+        if first == "." and not self.template.export.own_folder and not flat:
             return out  # file nằm thẳng trong thư mục cha: không bị quét (chỉ quét thư mục con)
         if first != "." and first.startswith(("_", ".")):
             return out

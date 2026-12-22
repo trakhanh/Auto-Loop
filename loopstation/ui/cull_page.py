@@ -117,7 +117,7 @@ class CullPage(QWidget):
         self._no_scene: list[Path] = []
         self._trashed: set[int] = set()
         self._trash_n, self._trash_bytes = 0, 0
-        self._progress: dict[int, int] = {}
+        self._progress: dict[int, int | list[str]] = {}  # cảnh đã xong → tên các bản lúc đó (file cũ: số bản)
         self._scene: int | None = None
         self._offset = 0  # "Lượt tiếp theo": xoay danh sách bản của cảnh đang lọc
         self._force_pair = False
@@ -747,14 +747,25 @@ class CullPage(QWidget):
         self.undo_stack.clear()
         self._offset, self._force_pair = 0, False
         self.folder_label.set_full_text(str(p), str(p))
-        fixed = renamer.recover_leftovers(p)  # app tắt giữa hai bước đổi tên: trả file kẹt tên tạm về tên cũ
+        fixed = renamer.recover(p)  # app tắt giữa lúc đổi tên: trả cả lượt về tên trước đó
         self.rescan()
         # nhớ thư mục sau khi quét xong: thư mục làm hỏng lần quét không bị mở lại mỗi lần vào trang
         self.settings.setValue("cull/last_folder", str(p))
-        if fixed:
-            self.notice.emit(f"Đã khôi phục {len(fixed)} file bị kẹt tên tạm", "warn")
+        for text in fixed.notes + fixed.errors:
+            self.notice.emit(text, "warn")
+        self._warn_notes()
+        if fixed.done and not fixed.notes:
+            self.notice.emit(f"Đã khôi phục {len(fixed.done)} file bị kẹt tên tạm", "warn")
         elif self._big_scenes():
             self.notice.emit(BIG_SCENE_NOTE + " (tên kiểu ngày giờ, vd 20231105_…)", "info")
+
+    def _warn_notes(self) -> None:
+        """File ghi chú có mà không đọc được: nói ngay, không để tưởng là chưa có ghi chú nào."""
+        try:
+            culling.read_notes(self._folder)
+        except (OSError, ValueError) as e:
+            self.notice.emit(f"Không đọc được file ghi chú {culling.NOTES_FILE} ({e}) — file vẫn để nguyên. Khi bạn "
+                             "lưu ghi chú mới, app cất file này sang tên khác trước", "warn")
 
     def rescan(self) -> None:
         """Quét lại thư mục, đọc lại tiến độ, nhảy tới cảnh còn cần lọc đầu tiên."""
@@ -768,6 +779,11 @@ class CullPage(QWidget):
         self._render()
 
     def _scan(self) -> None:
+        if self._folder is not None:
+            back = culling.claim_trash_notes(self._folder)  # file được lấy ra khỏi rác bằng tay: ghi chú về theo
+            if back:
+                self.notice.emit("Đã trả lại ghi chú của " + ", ".join(back[:3])
+                                 + (f" và {len(back) - 3} file khác" if len(back) > 3 else ""), "info")
         files = scenes.scan(self._folder) if self._folder is not None else []
         self._groups, self._no_scene = scenes.group_by_scene(files)
         self._trashed = culling.trashed_scenes(self._folder) if self._folder is not None else set()
@@ -781,7 +797,7 @@ class CullPage(QWidget):
         return [n for n in self._groups if n > SCENE_MAX]
 
     def _open_scenes(self) -> list[int]:
-        return [n for n, fs in self._groups.items() if culling.scene_open(len(fs), self._progress.get(n))]
+        return [n for n, fs in self._groups.items() if culling.needs_pick(fs, self._progress.get(n))]
 
     def _set_scene(self, n: int | None) -> None:
         if n != self._scene:
@@ -968,7 +984,7 @@ class CullPage(QWidget):
         if files:
             if n == self._scene and self._view in ("grid", "pair"):
                 return "active"
-            return "pending" if culling.scene_open(len(files), self._progress.get(n)) else "done"
+            return "pending" if culling.needs_pick(files, self._progress.get(n)) else "done"
         return "discarded" if n in self._trashed else "missing"
 
     def _status_text(self, n: int, st: str) -> str:
@@ -1150,8 +1166,13 @@ class CullPage(QWidget):
                 return False
             notes = culling.load_notes(self._folder)
             moved = {orig.name: notes.pop(orig.name) for orig, _ in pairs if orig.name in notes}
-            if moved:
-                self._write_notes(notes)
+            try:
+                culling.keep_trash_notes(self._folder, pairs, moved)  # còn lại sau khi đóng app
+            except OSError:
+                pass  # ghi chú để nguyên ở file ghi chú; bước hoàn tác vẫn giữ một bản
+            else:
+                if moved:
+                    self._write_notes(notes)
             if not pairs:  # mọi file đã bị xoá / chuyển ở ngoài app
                 self.notice.emit("File không còn trong thư mục — đã quét lại", "warn")
             else:
@@ -1191,7 +1212,7 @@ class CullPage(QWidget):
             return
         s = self._scene
         self._pause_all()
-        self._progress[s] = len(self._groups.get(s, []))
+        self._progress[s] = [p.name for p in self._groups.get(s, [])]
         self._save_progress()
         self.undo_stack.push(culling.UndoStep([], {}, s, kind))
         self._after_change(s, advance=True)
@@ -1202,13 +1223,26 @@ class CullPage(QWidget):
     def skip(self) -> None:
         self._mark("skip")
 
-    def _write_notes(self, notes: dict[str, str]) -> None:
+    def _write_notes(self, notes: dict[str, str], tail: str = "") -> bool:
+        """Ghi file ghi chú. Trả False (và báo, thêm `tail`) khi không ghi được."""
         try:
-            culling.save_notes(self._folder, notes)
+            backup = culling.save_notes(self._folder, notes)
         except OSError as e:
-            self.notice.emit(f"Không ghi được ghi chú ({culling.NOTES_FILE}): {e}", "warn")
+            self.notice.emit(f"Không ghi được ghi chú ({culling.NOTES_FILE}): {e}{tail}", "warn")
+            return False
+        if backup is not None:
+            self.notice.emit(f"File ghi chú cũ không đọc được nên đã được cất thành {backup.name} trong thư mục, không "
+                             "bị xoá", "warn")
+        return True
+
+    def _drop_trash_notes(self, names) -> None:
+        try:
+            culling.drop_trash_notes(self._folder, names)
+        except OSError:
+            pass  # mục thừa vô hại: chỉ dùng khi đúng file đó chưa có ghi chú
 
     def _save_progress(self) -> None:
+        self._progress = culling.name_marks(self._progress, self._groups)
         try:
             culling.save_progress(self._folder, self._progress)
         except OSError:
@@ -1269,18 +1303,35 @@ class CullPage(QWidget):
                 self.review.save_note(quiet=True)  # đọc / ghi file ghi chú bên dưới: chữ đang gõ không bị đè
             if step.pairs and self._release_all():
                 self._settle(RELEASE_MS)
-            restored, errs, renamed = [], [], {}
+            restored, errs, renamed, left, taken = [], [], {}, [], {}
             for orig, trashed in step.pairs:  # từng file: biết file nào phải về tên " (2)" (chỗ cũ đã có file)
-                ok, err = culling.restore([(orig, trashed)])
+                # thư mục không mở được (ổ rút ra): để dành, không tạo thư mục mới ở chỗ cũ
+                away = self._folder is not None and not self._folder.is_dir()
+                ok, err = ([], [f"{Path(trashed).name}: không mở được thư mục"]) if away \
+                    else culling.restore([(orig, trashed)])
                 restored += ok
                 errs += err
-                if ok and ok[0].name != Path(orig).name:
-                    renamed[Path(orig).name] = ok[0].name
-            if step.notes and self._folder is not None:
+                if not ok and (away or Path(trashed).exists()):
+                    left.append((orig, trashed))  # file còn đó, chỉ đang bị giữ: còn hoàn tác lại được
+                if ok:
+                    taken[Path(orig).name] = Path(trashed).name
+                    if ok[0].name != Path(orig).name:
+                        renamed[Path(orig).name] = ok[0].name
+            if left:
+                stay = {Path(o).name for o, _ in left}
+                self.undo_stack.push(culling.UndoStep(left, {k: v for k, v in step.notes.items() if k in stay},
+                                                      step.scene, step.kind))
+            back = {renamed.get(k, k): v for k, v in step.notes.items() if k in taken}  # theo tên file mới
+            if back and self._folder is not None:
                 notes = culling.load_notes(self._folder)
-                for name, text in step.notes.items():
-                    notes[renamed.get(name, name)] = text  # ghi chú đi theo tên file mới
-                self._write_notes(notes)
+                notes.update(back)
+                if self._write_notes(notes, " — ghi chú vẫn giữ trong app, mở thẻ Xem lại rồi Ctrl+S để thử lại"):
+                    self._drop_trash_notes(taken.values())
+                else:
+                    for name, text in back.items():
+                        self.review.hold_note(name, text)
+            elif taken:
+                self._drop_trash_notes(taken.values())
             if renamed:
                 self.notice.emit("Chỗ cũ đã có file cùng tên — trả về thành: " + ", ".join(renamed.values()), "warn")
             if step.kind in ("keep", "skip") and step.scene is not None:
@@ -1291,7 +1342,8 @@ class CullPage(QWidget):
             what = (restored[0].name if len(restored) == 1 else f"{len(restored)} file") if restored else ""
             if errs:
                 more = f" và {len(errs) - 3} file khác" if len(errs) > 3 else ""
-                self.notice.emit("Không trả lại được: " + "; ".join(errs[:3]) + more, "warn")
+                again = " — đóng chương trình đang mở file (hoặc nối lại ổ đĩa) rồi bấm Ctrl+Z lần nữa" if left else ""
+                self.notice.emit("Không trả lại được: " + "; ".join(errs[:3]) + more + again, "warn")
             elif restored and not renamed:
                 self.notice.emit(f"Đã hoàn tác ở thẻ {other}: {what}" if other else f"Đã hoàn tác: trả lại {what}",
                                  "ok")
@@ -1372,8 +1424,13 @@ class CullPage(QWidget):
             return False
         had = len(self.undo_stack) > 0
         self.undo_stack.clear()
-        self._refresh_head()
-        self._refresh_side()
+        self.review.forget()  # thẻ Xem lại không được giữ ảnh / ghi chú theo tên cũ
+        if self.isVisible() and not self._busy:
+            self._progress = culling.load_progress(self._folder)
+            self._after_change(self._scene)
+        else:
+            self._refresh_head()
+            self._refresh_side()
         if had:
             self._pending_notice = (RENAMED_NOTE, "warn")
             if self.isVisible():
@@ -1394,11 +1451,7 @@ class CullPage(QWidget):
             return None
         self._scan()
         kept = scenes.scan(self._folder)
-        try:
-            gone = sorted((p for p in culling.trash_dir(self._folder).iterdir() if p.is_file()),
-                          key=lambda p: scenes.natural_key(p.name))
-        except OSError:
-            gone = []
+        gone = sorted(culling.trash_files(self._folder), key=lambda p: scenes.natural_key(p.name))
         exp = self.expected()
         missing = [n for n in scenes.missing_scenes(set(self._groups), exp) if n not in self._trashed]
         text = culling.report_text(self._folder, kept, gone, missing, exp, datetime.now())
@@ -1616,8 +1669,12 @@ class CullPage(QWidget):
         if not self._folder.is_dir():
             self._release_all()
             self._folder = None
+            self.undo_stack.clear()  # các bước cũ thuộc thư mục không còn
+            self.review.reset()
             self.folder_label.set_full_text("")
-            self._groups, self._no_scene = {}, []
+            self._groups, self._no_scene, self._progress = {}, [], {}
+            self._trashed, self._trash_n, self._trash_bytes = set(), 0, 0
+            self._scene = None
             self._render()
             return
         self._progress = culling.load_progress(self._folder)

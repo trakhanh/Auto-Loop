@@ -4,6 +4,7 @@ Trình duyệt ẩn (ui/web_grab.py) mở trang video, đọc link file trong th
 nhận link, mã video, tên file, chọn link, tải trực tiếp có tiến độ / dừng được."""
 from __future__ import annotations
 
+import queue
 import re
 import shutil
 import threading
@@ -13,7 +14,7 @@ import urllib.request
 from pathlib import Path
 from typing import Callable
 
-from .downloader import CancelledError, Options, trim_len
+from .downloader import CancelledError, Options, section_tag, trim_len
 
 REFERER = "https://www.douyin.com/"
 _HOSTS = ("douyin.com", "iesdouyin.com")
@@ -86,12 +87,13 @@ def media_fresh(at: float, now: float | None = None) -> bool:
     return at > 0 and ((now if now is not None else time.time()) - at) < MEDIA_TTL
 
 
-def out_name(title: str, vid: str, o: Options, index: int = 0, folder: str = "") -> str:
-    """Tên file theo Tuỳ chỉnh "Tên file" (Douyin không có ngày đăng / kênh chắc chắn → dùng tiêu đề)."""
+def out_name(title: str, vid: str, o: Options, index: int = 0, folder: str = "", section: str = "") -> str:
+    """Tên file theo Tuỳ chỉnh "Tên file" (Douyin không có ngày đăng / kênh chắc chắn → dùng tiêu đề). Tải đoạn thì ghi
+    thêm mốc đoạn, như yt-dlp: không trùng tên với cả video."""
     t = _BAD.sub(" ", title or "").strip().strip(".") or "Douyin"
     t = re.sub(r"\s{2,}", " ", t)
     head = f"{index:03d} - " if o.name == "index" and index > 0 else ("Douyin - " if o.name == "platform" else "")
-    tail = f" [{vid}].mp4"
+    tail = f" [{vid}] {section_tag(section)}.mp4" if section else f" [{vid}].mp4"
     room = min(150, trim_len(folder or "D:/", o)) - len(head) - len(tail)
     return head + t[:max(10, room)].rstrip(" .") + tail
 
@@ -106,12 +108,56 @@ def _req(url: str, ua: str, rng: str = "") -> urllib.request.Request:
     return urllib.request.Request(url, headers=h)
 
 
-def _probe_size(url: str, ua: str) -> int:
+def _read(url: str, ua: str, rng: str, timeout: float, cancel: threading.Event, body: bool = True):
+    """Mở link và đọc ở luồng phụ: trả về (mã trạng thái, header) rồi từng khúc dữ liệu. Bấm Dừng thì thoát ngay
+    (CancelledError) dù máy chủ đang treo; luồng phụ không giữ file nào, tự kết thúc khi hết giờ chờ."""
+    q: queue.Queue = queue.Queue(maxsize=2)
+    gone = threading.Event()
+
+    def put(x) -> None:
+        while not gone.is_set():
+            try:
+                q.put(x, timeout=0.2)
+                return
+            except queue.Full:
+                pass
+
+    def work() -> None:
+        try:
+            with urllib.request.urlopen(_req(url, ua, rng), timeout=timeout) as r:  # noqa: S310 — chỉ http(s)
+                put((getattr(r, "status", 200), r.headers))
+                while body and not gone.is_set():
+                    chunk = r.read(1 << 20)
+                    if not chunk:
+                        break
+                    put(chunk)
+            put(None)
+        except BaseException as e:  # noqa: BLE001 — ném lại ở luồng gọi
+            put(e)
+    threading.Thread(target=work, daemon=True).start()
+    try:
+        while True:
+            if cancel.is_set():
+                raise CancelledError()
+            try:
+                x = q.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            if x is None:
+                return
+            if isinstance(x, BaseException):
+                raise x
+            yield x
+    finally:
+        gone.set()
+
+
+def _probe_size(url: str, ua: str, cancel: threading.Event) -> int:
     """Tổng dung lượng nếu máy chủ cho tải theo khoảng (Range), không thì 0."""
     try:
-        with urllib.request.urlopen(_req(url, ua, "bytes=0-0"), timeout=20) as r:  # noqa: S310
-            cr = str(r.headers.get("Content-Range") or "")
-            if getattr(r, "status", 200) == 206 and "/" in cr:
+        for status, headers in _read(url, ua, "bytes=0-0", 20, cancel, body=False):
+            cr = str(headers.get("Content-Range") or "")
+            if status == 206 and "/" in cr:
                 return int(cr.rsplit("/", 1)[1])
     except (OSError, ValueError):
         return 0
@@ -121,18 +167,14 @@ def _probe_size(url: str, ua: str) -> int:
 def _stream(url: str, ua: str, rng: str, f, cancel: threading.Event, step: Callable[[int], None],
             on_total: Callable[[int], None] | None = None) -> int:
     got = 0
-    with urllib.request.urlopen(_req(url, ua, rng), timeout=30) as r:  # noqa: S310 — chỉ http(s)
-        if on_total is not None:
-            on_total(int(r.headers.get("Content-Length") or 0))
-        while True:
-            if cancel.is_set():
-                raise CancelledError()
-            chunk = r.read(1 << 20)
-            if not chunk:
-                break
-            f.write(chunk)
-            got += len(chunk)
-            step(len(chunk))
+    data = _read(url, ua, rng, 30, cancel)
+    _status, headers = next(data)
+    if on_total is not None:
+        on_total(int(headers.get("Content-Length") or 0))
+    for chunk in data:
+        f.write(chunk)
+        got += len(chunk)
+        step(len(chunk))
     return got
 
 
@@ -144,7 +186,7 @@ def download(url: str, out: Path, ua: str, on_progress: Callable[[int, int], Non
         raise ValueError("Link video Douyin không hợp lệ.")
     out = Path(out)
     part = out.with_name(out.name + ".part")
-    total = _probe_size(url, ua) if parts > 1 else 0
+    total = _probe_size(url, ua, cancel) if parts > 1 else 0
     lock = threading.Lock()
     tot = [total]
     done = [0]

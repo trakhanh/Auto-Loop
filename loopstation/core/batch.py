@@ -78,6 +78,13 @@ def _scan_dir(folder: Path, music_only: bool = False) -> tuple[list[str], list[s
     return clips, music
 
 
+def _exported(clips: list[str]) -> list[str]:
+    """Các clip có file kèm của app nằm cạnh (bản sao dự án, mốc thời gian, tracklist): nhiều khả năng là video đã
+    xuất."""
+    from .render import side_mark
+    return [c for c in clips if side_mark(Path(c))]
+
+
 def scan(parent: str, music_only: bool = False) -> list[FolderJob]:
     """Mỗi thư mục con trực tiếp = một việc. Thư mục bắt đầu bằng "_" hoặc "." được bỏ qua (để chứa đồ dùng chung)."""
     root = Path(parent)
@@ -104,6 +111,11 @@ def scan(parent: str, music_only: bool = False) -> list[FolderJob]:
             job.base = job.clips[b] if b is not None else None
             if job.base is None and len(job.clips) > 1:
                 job.notes.append("Không có clip nền (tên chứa “loop”) — phát lần lượt theo tên")
+        done = _exported(job.music if music_only else job.clips)
+        if done:  # không tự bỏ: có thể người dùng cố ý dùng lại
+            names = ", ".join(Path(c).name for c in done[:3]) + (f" (+{len(done) - 3})" if len(done) > 3 else "")
+            job.notes.append(f"Có vẻ là file app đã xuất, vẫn đang được lấy làm {'nhạc' if music_only else 'clip'}: "
+                             f"{names} — không muốn thì chuyển ra chỗ khác")
         jobs.append(job)
     return jobs
 

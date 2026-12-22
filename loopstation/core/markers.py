@@ -161,14 +161,20 @@ def to_edl(marks: list[Mark], fps: Fraction, title: str) -> str:
     return "\n".join(out)
 
 
-def write_all(marks: list[Mark], fps: Fraction, video: Path, size: tuple[int, int], total: float) -> list[Path]:
+def paths(video: Path) -> list[Path]:
+    """Bốn file mốc thời gian đi kèm `video` (.txt .csv .srt .edl)."""
     stem = video.with_suffix("")
-    files = {
-        Path(f"{stem}_moc-thoi-gian.txt"): (to_txt(marks, fps, video.name, size, total), "utf-8"),
-        Path(f"{stem}_moc-thoi-gian.csv"): (to_csv(marks, fps), "utf-8-sig"),  # có BOM để Excel đọc đúng dấu
-        Path(f"{stem}_moc-thoi-gian.srt"): (to_srt(marks, fps), "utf-8"),
-        Path(f"{stem}_markers-davinci.edl"): (to_edl(marks, fps, video.stem), "utf-8"),
-    }
+    return [Path(f"{stem}{end}") for end in ("_moc-thoi-gian.txt", "_moc-thoi-gian.csv", "_moc-thoi-gian.srt",
+                                             "_markers-davinci.edl")]
+
+
+def write_all(marks: list[Mark], fps: Fraction, video: Path, size: tuple[int, int], total: float) -> list[Path]:
+    files = dict(zip(paths(video), (
+        (to_txt(marks, fps, video.name, size, total), "utf-8"),
+        (to_csv(marks, fps), "utf-8-sig"),  # có BOM để Excel đọc đúng dấu
+        (to_srt(marks, fps), "utf-8"),
+        (to_edl(marks, fps, video.stem), "utf-8"),
+    )))
     for p, (text, enc) in files.items():
         p.write_text(text, encoding=enc, newline="" if p.suffix == ".csv" else None)
     return list(files)

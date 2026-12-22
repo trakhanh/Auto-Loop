@@ -14,8 +14,8 @@ from PySide6.QtGui import QIcon, QImage, QPixmap
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QToolButton, QVBoxLayout, QWidget
 
 from ..core import ffmpeg_tools as ft
-from ..core.probe import IMAGE_EXTS
-from ..core.video_build import fit_chain
+from ..core.probe import IMAGE_EXTS, probe
+from ..core.video_build import fit_chain, square_chain
 from . import icons
 from . import widgets as w
 
@@ -51,7 +51,7 @@ def preview_png(path: str, fit: str, pw: int, ph: int, at: float) -> bytes:
     # dựng ở cỡ ≥ 360 điểm ảnh rồi mới thu nhỏ: Nền mờ làm mờ trên ảnh 1/8 khung — khung tí hon thì bộ lọc mờ báo lỗi
     k = max(1.0, 360 / max(1, min(pw, ph)))
     big_w, big_h = max(2, int(pw * k) // 2 * 2), max(2, int(ph * k) // 2 * 2)
-    vf = f"{fit_chain(fit, big_w, big_h)},scale={pw}:{ph}:flags=area"
+    vf = f"{square_chain(probe(path))}{fit_chain(fit, big_w, big_h)},scale={pw}:{ph}:flags=area"
     args = [ft.ffmpeg(), "-v", "error", "-nostdin"] + ([] if is_img else ["-ss", f"{at:.3f}"]) + [
         "-i", path, "-frames:v", "1", "-vf", vf, "-f", "image2pipe", "-vcodec", "png", "-"]
     try:
@@ -137,8 +137,12 @@ class AspectTiles(QWidget):
 
         def work() -> None:
             for v in values:
+                if gen != self._gen:  # đã đổi sang clip / khung khác: thôi lượt này
+                    return
                 try:
                     png = preview_png(p, v, pw, ph, at)
+                except RuntimeError:  # app đang đóng, không mở thêm luồng được
+                    return
                 except (OSError, subprocess.SubprocessError):
                     png = b""
                 try:

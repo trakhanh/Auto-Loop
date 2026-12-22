@@ -3,8 +3,11 @@
     .venv\\Scripts\\python.exe packaging\\build.py            # app + bộ cài
     .venv\\Scripts\\python.exe packaging\\build.py --no-setup # chỉ thư mục app (dist\\KTLoopStation)
 
-Các bước: đóng gói bằng PyInstaller → chép FFmpeg (ffmpeg.exe, ffprobe.exe) vào bin\\ → chuẩn bị bộ mẫu test
-(đường dẫn tương đối, thư mục Xuat trống) → Inno Setup tạo dist\\KTLoopStation-Setup-<phiên bản>.exe.
+Máy đóng gói cần thêm PyInstaller: .venv\\Scripts\\python.exe -m pip install -r packaging\\requirements-build.txt
+
+Các bước: kiểm tra phiên bản PySide6, FFmpeg và giấy phép (thiếu / cũ thì dừng, chưa tạo gì) → đóng gói bằng PyInstaller
+→ chép FFmpeg (ffmpeg.exe, ffprobe.exe) vào bin\\, giấy phép các thư viện vào Giay-phep\\ → chuẩn bị bộ mẫu test (đường
+dẫn tương đối, thư mục Xuat trống) → Inno Setup tạo dist\\KTLoopStation-Setup-<phiên bản>.exe.
 FFmpeg lấy từ biến môi trường FFMPEG_DIR, nếu không có thì tìm trên PATH.
 """
 from __future__ import annotations
@@ -14,6 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
+from importlib import metadata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,9 +29,18 @@ APP_DIR = BUILD / "app" / "KTLoopStation"
 DIST_APP = DIST / "KTLoopStation"
 STAGE = BUILD / "stage"
 
+# FFmpeg kèm bộ cài phải từ bản này: 8.1.2 vá CVE-2026-8461 và CVE-2026-30999 (ffmpeg.org/security.html)
+FFMPEG_MIN = (8, 1, 2)
+# bản dựng từ git không có số: xét theo ngày. Nhánh 9.0 tách ra ngày 26/06/2026 đã có đủ hai bản vá trên.
+FFMPEG_GIT_MIN = "2026-06-27"
+# gói Python → nhóm giấy phép kèm theo app (thư mục con trong Giay-phep\\)
+QT_PACKAGES = ("PySide6", "PySide6_Essentials", "PySide6_Addons", "PySide6_WebEngine", "shiboken6")
+LICENSE_GROUPS = {"Qt-PySide6": "Qt / PySide6 (LGPL)", "Chromium": "Chromium (QtWebEngine)", "numpy": "numpy"}
 
-if hasattr(sys.stdout, "reconfigure"):  # cửa sổ lệnh tiếng Anh (cp1252) vẫn in được tiếng Việt
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+for _stream in (sys.stdout, sys.stderr):  # cửa sổ lệnh tiếng Anh (cp1252) vẫn in được tiếng Việt
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
 
 
 def log(msg: str) -> None:
@@ -37,6 +50,107 @@ def log(msg: str) -> None:
 def app_version() -> str:
     text = (ROOT / "loopstation" / "ui" / "theme.py").read_text(encoding="utf-8")
     return re.search(r'APP_VERSION\s*=\s*"([^"]+)"', text).group(1)
+
+
+def _nums(ver: str) -> tuple[int, ...]:
+    """"6.12.1" → (6, 12, 1); thiếu số thì thêm 0 cho đủ ba."""
+    n = [int(x) for x in re.findall(r"\d+", ver)]
+    return tuple(n + [0] * (3 - len(n)))
+
+
+# ---------- kiểm tra PySide6 / PyInstaller ----------
+def required_version(requirements: str, name: str) -> str:
+    """Bản thấp nhất của gói `name` ghi trong requirements.txt ("" = không ghi)."""
+    m = re.search(rf"^{re.escape(name)}\s*>=\s*([\d.]+)", requirements, re.M | re.I)
+    return m.group(1) if m else ""
+
+
+def pyside_problem(have: str, need: str) -> str:
+    """Câu báo khi PySide6 cũ hơn mức cần ("" = dùng được)."""
+    if _nums(have) >= _nums(need):
+        return ""
+    return (f"PySide6 đang là bản {have}, cần từ {need}. Cập nhật bằng: "
+            "python -m pip install -U -r requirements.txt rồi chạy lại.")
+
+
+def check_packages() -> None:
+    """In phiên bản PySide6 / PyInstaller dùng để đóng gói; thiếu hoặc PySide6 cũ thì dừng."""
+    vers = {}
+    for name in ("PySide6", "PyInstaller"):
+        try:
+            vers[name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            sys.exit(f"Chưa cài {name} cho {sys.executable}. Cài bằng: "
+                     "python -m pip install -r packaging\\requirements-build.txt rồi chạy lại.")
+        log(f"{name} {vers[name]}")
+    need = required_version((ROOT / "requirements.txt").read_text(encoding="utf-8"), "PySide6")
+    problem = pyside_problem(vers["PySide6"], need)
+    if problem:
+        sys.exit(problem)
+
+
+# ---------- kiểm tra FFmpeg ----------
+def version_output(exe: Path) -> str:
+    """Chữ in ra của `<exe> -version` ("" khi không chạy được)."""
+    try:
+        r = subprocess.run([str(exe), "-version"], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return r.stdout if r.returncode == 0 else ""
+
+
+def parse_ffmpeg_version(text: str, tool: str) -> tuple[str, tuple[int, int, int] | None, str]:
+    """(nhãn phiên bản, số bản phát hành, ngày của bản git "2026-11-30"); không đọc được → ("", None, "").
+
+    Bản phát hành: "8.1.1-full_build-www.gyan.dev", "n8.1.2-3-g0123abc". Bản git (không có số): "2026-11-30-git-…" của
+    gyan.dev, "N-12345-g0123abc-20261130" (đuôi ngày có thể không có), "n9.2-dev-…"."""
+    m = re.match(rf"{tool} version (\S+)", text)
+    if not m:
+        return "", None, ""
+    label = m.group(1)
+    rel = re.match(r"n?(\d{1,3})\.(\d+)(?:\.(\d+))?(?![\d.])", label)
+    if rel and "-dev" not in label:
+        return label, (int(rel[1]), int(rel[2]), int(rel[3] or 0)), ""
+    day = re.match(r"(\d{4})-(\d\d)-(\d\d)-git", label) or re.search(r"-(20\d\d)(\d\d)(\d\d)$", label)
+    return label, None, "-".join(day.groups()) if day else ""
+
+
+def ffmpeg_problem(tool: str, text: str) -> str:
+    """Câu báo khi FFmpeg này không được kèm vào bộ cài ("" = dùng được). `text`: chữ in ra của `-version`."""
+    label, nums, day = parse_ffmpeg_version(text, tool)
+    need = ".".join(map(str, FFMPEG_MIN))
+    get = (f"Cần từ {need} (vá CVE-2026-8461, CVE-2026-30999). Tải bản phát hành mới ở gyan.dev/ffmpeg/builds, giải nén "
+           "rồi đặt biến FFMPEG_DIR trỏ tới thư mục bin của nó.")
+    if not label:
+        return f"Không đọc được phiên bản của {tool}.exe (file hỏng hoặc không phải FFmpeg). {get}"
+    if nums:
+        return "" if nums >= FFMPEG_MIN else f"{tool} đang là bản {label}, quá cũ. {get}"
+    if not day:
+        return f"{tool} là bản dựng từ git ({label}), không biết ngày nên không biết đã có bản vá chưa. {get}"
+    return "" if day >= FFMPEG_GIT_MIN else f"{tool} là bản dựng từ git ngày {day} ({label}), quá cũ. {get}"
+
+
+def check_ffmpeg(src: Path) -> str:
+    """In phiên bản ffmpeg / ffprobe sẽ kèm; cũ hoặc không đọc được thì dừng. Trả nhãn phiên bản của ffmpeg."""
+    labels = []
+    for tool in ("ffmpeg", "ffprobe"):
+        text = version_output(src / f"{tool}.exe")
+        labels.append(parse_ffmpeg_version(text, tool)[0])
+        log(f"{tool} {labels[-1] or '(không đọc được phiên bản)'} — {src}")
+        problem = ffmpeg_problem(tool, text)
+        if problem:
+            sys.exit(problem)
+    return labels[0]
+
+
+def ffmpeg_license(src: Path) -> Path:
+    """File giấy phép đi cùng bản FFmpeg này; không có thì dừng (GPL buộc phải kèm)."""
+    for lic in (src.parent / "LICENSE", src.parent / "LICENSE.txt", src / "LICENSE", src / "LICENSE.txt"):
+        if lic.is_file() and "GENERAL PUBLIC LICENSE" in lic.read_text(encoding="utf-8", errors="replace"):
+            return lic
+    sys.exit(f"Không thấy file giấy phép của FFmpeg (LICENSE) cạnh {src}. Bộ cài phải kèm giấy phép GPL: giải nén lại cả "
+             "gói FFmpeg (đừng chép riêng file .exe) rồi đặt biến FFMPEG_DIR trỏ tới thư mục bin trong đó.")
 
 
 def write_version_info(ver: str) -> None:
@@ -88,17 +202,18 @@ def publish_app_dir() -> None:
 
 def find_ffmpeg_dir() -> Path:
     env = os.environ.get("FFMPEG_DIR")
-    if env and (Path(env) / "ffmpeg.exe").is_file():
-        return Path(env)
+    if env:
+        if (Path(env) / "ffmpeg.exe").is_file():
+            return Path(env)
+        sys.exit(f"FFMPEG_DIR đang trỏ tới {env} nhưng ở đó không có ffmpeg.exe — sửa lại hoặc bỏ biến này.")
     found = shutil.which("ffmpeg")
     if not found:
         sys.exit("Không tìm thấy ffmpeg.exe — đặt biến FFMPEG_DIR trỏ tới thư mục chứa ffmpeg.exe/ffprobe.exe.")
     return Path(found).resolve().parent
 
 
-def copy_ffmpeg() -> None:
-    src = find_ffmpeg_dir()
-    log(f"Chép FFmpeg từ {src}")
+def copy_ffmpeg(src: Path, version: str, lic: Path) -> None:
+    log(f"Chép FFmpeg {version} từ {src}")
     dst = APP_DIR / "bin"
     dst.mkdir(parents=True, exist_ok=True)
     for exe in ("ffmpeg.exe", "ffprobe.exe"):  # ffplay không cần: trình xem đã có sẵn trong app
@@ -109,13 +224,56 @@ def copy_ffmpeg() -> None:
         shutil.copy2(dll, dst / dll.name)
     if dlls:
         log(f"Đã chép kèm {len(dlls)} thư viện .dll của FFmpeg (bản shared).")
-    for lic in (src.parent / "LICENSE", src.parent / "LICENSE.txt"):
-        if lic.is_file():
-            shutil.copy2(lic, dst / "FFmpeg-LICENSE.txt")
-            break
+    shutil.copy2(lic, dst / "FFmpeg-LICENSE.txt")
+    by = "Bản dựng của gyan.dev, g" if "gyan.dev" in version else "G"
     (dst / "README.txt").write_text(
-        "FFmpeg (https://ffmpeg.org) được dùng để mã hoá video/âm thanh. Bản dựng của gyan.dev, giấy phép GPL v3 —\n"
-        "xem FFmpeg-LICENSE.txt. Có thể thay bằng bản FFmpeg khác trong Cài đặt của app.\n", encoding="utf-8")
+        "FFmpeg (https://ffmpeg.org) được dùng để mã hoá video/âm thanh.\n"
+        f"Phiên bản: {version}\n"
+        f"{by}iấy phép xem FFmpeg-LICENSE.txt. Có thể thay bằng bản FFmpeg khác trong Cài đặt của app.\n",
+        encoding="utf-8")
+
+
+# ---------- giấy phép Qt / Chromium / numpy ----------
+def package_files(name: str) -> list[tuple[str, Path]]:
+    """Mọi file của gói Python đã cài: [(đường dẫn trong gói, file thật)]; chưa cài → []."""
+    try:
+        files = metadata.files(name) or []
+    except metadata.PackageNotFoundError:
+        return []
+    return [(f.as_posix(), Path(f.locate())) for f in files]
+
+
+def license_group(package: str, rel: str) -> str:
+    """File `rel` của gói là văn bản giấy phép thuộc nhóm nào trong LICENSE_GROUPS ("" = không phải)."""
+    p = Path(rel)
+    name = p.name.lower()
+    if p.suffix.lower() not in ("", ".txt", ".md", ".html", ".chromium") or "commercial" in name:
+        return ""  # LicenseRef-Qt-Commercial: chỉ cho người đã mua Qt, app này dùng Qt theo LGPL
+    if package not in QT_PACKAGES:
+        return package if re.search(r"licen[sc]e|copying|notice", name) else ""
+    if re.search(r"chromium|credits", name):
+        return "Chromium"
+    return "Qt-PySide6" if re.search(r"licen[sc]e|copying|notice|gpl", name) else ""
+
+
+def collect_licenses() -> None:
+    """Chép giấy phép có sẵn trong các gói đã cài vào Giay-phep\\<nhóm>; nhóm nào không thấy thì cảnh báo."""
+    found: dict[str, set[Path]] = {g: set() for g in LICENSE_GROUPS}
+    for package in (*QT_PACKAGES, "numpy"):
+        for rel, path in package_files(package):
+            group = license_group(package, rel)
+            if not group or not path.is_file():
+                continue
+            # "numpy-2.5.4.dist-info/licenses/numpy/ma/LICENSE" → "numpy/ma/LICENSE"
+            dst = APP_DIR / "Giay-phep" / group / re.sub(r"^[^/]+\.dist-info/(licenses/)?", "", rel)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, dst)
+            found[group].add(dst)
+    for group, label in LICENSE_GROUPS.items():
+        if found[group]:
+            log(f"Đã kèm giấy phép {label}: {len(found[group])} file")
+        else:
+            log(f"CẢNH BÁO: Không thấy giấy phép {label} trong các gói đã cài — bộ cài chưa kèm văn bản này.")
 
 
 def stage_samples() -> None:
@@ -159,9 +317,13 @@ def make_setup(ver: str) -> Path:
 def main() -> None:
     ver = app_version()
     log(f"KT Loop Station {ver}")
+    check_packages()  # mọi điều kiện xét trước: thiếu gì thì dừng khi chưa ghi file nào
+    ff = find_ffmpeg_dir()
+    ff_version, ff_license = check_ffmpeg(ff), ffmpeg_license(ff)
     write_version_info(ver)
     pyinstaller()
-    copy_ffmpeg()
+    copy_ffmpeg(ff, ff_version, ff_license)
+    collect_licenses()
     publish_app_dir()
     if "--no-setup" in sys.argv:
         log(f"Xong: {APP_DIR}")

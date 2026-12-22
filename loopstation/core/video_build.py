@@ -112,15 +112,30 @@ def tone_chain(path: str) -> str:
 
 
 def color_key(*paths: str) -> list[str]:
-    """Phần thêm vào khoá bộ nhớ đệm: chỉ clip phải chuyển màu (HDR) mới đổi khoá — khối của clip thường giữ nguyên."""
-    return [TONE_VERSION] if any(tone_chain(p) for p in paths) else []
+    """Phần thêm vào khoá bộ nhớ đệm: chỉ clip phải chuyển màu (HDR) hoặc điểm ảnh không vuông mới đổi khoá — khối
+    của clip thường giữ nguyên."""
+    return ([TONE_VERSION] if any(tone_chain(p) for p in paths) else []) \
+        + (["sar1"] if any(_square(p) for p in paths) else [])
+
+
+def square_chain(info) -> str:
+    """Clip điểm ảnh không vuông (DV, HDV 1440×1080 hiện 16:9): giãn về điểm ảnh vuông trước bước lấp khung, không thì
+    hình bị bóp ngang và thêm viền (kết thúc bằng dấu phẩy; "" = clip thường, không đổi gì)."""
+    if not info.ok or getattr(info, "square", True):
+        return ""
+    return f"scale={info.width}:{info.height}:flags=lanczos,setsar=1,"
+
+
+def _square(path: str) -> str:
+    from .probe import probe
+    return square_chain(probe(path)) if path else ""
 
 
 def _norm(fit: str, w: int, h: int, fps: Fraction, p: str = "", path: str = "") -> str:
     """Chuỗi chuẩn hoá chung: hệ màu, khung hình, HDR → SDR, fps cố định, đệm frame cuối để luôn đủ frame."""
     is_img = bool(path and os.path.splitext(path)[1].lower() in IMAGE_EXTS)
     tail = "loop=loop=-1:size=1:start=0,setpts=N" if is_img else "tpad=stop_mode=clone:stop_duration=5"
-    return (f"{color_fix(path)}setpts=PTS-STARTPTS,{fit_chain(fit, w, h, p)},{tone_chain(path)}"
+    return (f"{color_fix(path)}setpts=PTS-STARTPTS,{_square(path)}{fit_chain(fit, w, h, p)},{tone_chain(path)}"
             f"fps={fps.numerator}/{fps.denominator},{tail}")
 
 

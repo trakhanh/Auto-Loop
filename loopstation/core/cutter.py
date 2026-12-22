@@ -13,7 +13,7 @@ from pathlib import Path
 from . import encoders
 from . import hwdec as hwdec_mod  # tham số các hàm dưới cũng tên "hwdec"
 from .probe import MediaInfo
-from .video_build import fit_chain
+from .video_build import fit_chain, square_chain
 
 EPS = 1e-6
 MIN_PIECE = 1.0  # đoạn ngắn hơn 1 giây thì bỏ (hoặc nhập vào đoạn trước)
@@ -284,7 +284,10 @@ def split_args(src: str, seg: Segment, out: Path, info: MediaInfo, s: SplitSetti
     if hwdec:
         head = [*hwdec_mod.args(hwdec), *head]  # khung giải mã tự chép về RAM cho bộ lọc / encoder
     flt = aspect_filter(info.width, info.height, s.aspect, s.fit)
-    if not flt and (info.width % 2 or info.height % 2):  # H.264 4:2:0 không nhận cạnh lẻ (quay màn hình, clip đã cắt)
+    if flt:
+        flt = square_chain(info) + flt
+    elif info.width % 2 or info.height % 2 or not info.square:
+        # H.264 4:2:0 không nhận cạnh lẻ (quay màn hình, clip đã cắt; điểm ảnh không vuông: không biết cạnh gốc)
         flt = "scale=trunc(iw/2)*2:trunc(ih/2)*2"
     return [*head, *_encode_tail(info, flt, encoder, out)]
 
@@ -321,11 +324,12 @@ def reframe_size(w: int, h: int, aspect: str, size: str) -> tuple[int, int]:
 
 
 def reframe_mode(info: MediaInfo, s: ReframeSettings) -> str:
-    """"copy" khi clip đã đúng cỡ khung ra VÀ là H.264 (chép nguyên, không mã hoá lại), ngược lại "encode".
+    """"copy" khi clip đã đúng cỡ khung ra VÀ là H.264 (chép nguyên, không mã hoá lại), ngược lại "encode". Điểm
+    ảnh không vuông thì khung trong file chưa phải cỡ đó → mã hoá lại.
     Codec khác (HEVC, VP9, AV1…) hoặc chưa biết ("") thì mã hoá lại: cả loạt 500 file ra cùng một kiểu, mở được
     trong Premiere."""
     same = reframe_size(info.width, info.height, s.aspect, s.size) == (info.width, info.height)
-    return "copy" if same and getattr(info, "vcodec", "") == "h264" else "encode"
+    return "copy" if same and info.square and getattr(info, "vcodec", "") == "h264" else "encode"
 
 
 def reframe_suffix(aspect: str) -> str:
@@ -363,7 +367,7 @@ def reframe_args(src: str, info: MediaInfo, s: ReframeSettings, out: Path, encod
         return ["-i", src, *maps, "-c", "copy", "-movflags", "+faststart", str(out)]
     W, H = reframe_size(info.width, info.height, s.aspect, s.size)  # noqa: N806
     head = [*(hwdec_mod.args(hwdec) if hwdec else []), "-i", src, *maps]
-    return [*head, *_encode_tail(info, fit_chain(normalize_fit(s.fit), W, H), encoder, out)]
+    return [*head, *_encode_tail(info, square_chain(info) + fit_chain(normalize_fit(s.fit), W, H), encoder, out)]
 
 
 # ---------- xuất ảnh ----------
@@ -408,6 +412,8 @@ def frame_args(src: str, info: MediaInfo, s: FrameSettings, pattern: Path, hwdec
     else:
         flt = "select=eq(n\\,0)+gt(scene\\," + f"{scene_threshold(s.scene):g})"
         post = ["-fps_mode", "vfr"]
+    if square_chain(info):  # điểm ảnh không vuông: ảnh ra đúng hình thật, không bị bóp ngang
+        flt += "," + square_chain(info).rstrip(",")
     q = ["-q:v", "2"] if s.fmt == "jpg" else []
     return [*hwdec_mod.args(hwdec), *pre, "-i", src, "-map", "0:v:0", "-vf", flt, *post, *q, str(pattern)]
 

@@ -32,6 +32,9 @@ class MediaInfo:
     color_primaries: str = ""
     color_transfer: str = ""
     color_range: str = ""
+    # điểm ảnh không vuông (DV, HDV): width / height ở trên đã quy về điểm ảnh vuông = hình thật người xem thấy; khung
+    # trong file là cỡ khác → phải co giãn (video_build.square_chain), không chép nguyên được
+    square: bool = True
     # codec hình của luồng video đầu (codec_name của ffprobe: "h264", "hevc", "vp9", "av1"…; "" = chưa biết)
     vcodec: str = ""
 
@@ -121,6 +124,17 @@ def _rotation(stream: dict) -> int:
     return int(round(rot)) % 360
 
 
+SAR_TOL = 0.02  # tỉ lệ điểm ảnh lệch dưới 2 % là do làm tròn lúc xuất (vd 3413:3412): coi như vuông
+
+
+def _square_size(width: int, height: int, sar: str) -> tuple[int, int] | None:
+    """Cỡ khung khi quy về điểm ảnh vuông (chỉ phóng ra, không bỏ điểm ảnh nào); None = điểm ảnh đã vuông."""
+    r = float(_parse_rate(sar.replace(":", "/")))
+    if r <= 0 or abs(r - 1) < SAR_TOL:
+        return None
+    return (round(width * r / 2) * 2, height) if r > 1 else (width, round(height / r / 2) * 2)
+
+
 def _probe_uncached(path: str) -> MediaInfo:
     info = MediaInfo(path=path, is_image=os.path.splitext(path)[1].lower() in IMAGE_EXTS)
     try:
@@ -142,6 +156,10 @@ def _probe_uncached(path: str) -> MediaInfo:
             info.has_video = True
             info.width = int(s.get("width", 0))
             info.height = int(s.get("height", 0))
+            size = None if info.is_image else _square_size(info.width, info.height,
+                                                           str(s.get("sample_aspect_ratio") or ""))
+            if size:  # quy về điểm ảnh vuông trước khi xoay (ffmpeg xoay cả khung lẫn tỉ lệ điểm ảnh)
+                info.width, info.height, info.square = *size, False
             info.vcodec = str(s.get("codec_name", "") or "").lower()
             for f in ("color_space", "color_primaries", "color_transfer", "color_range"):
                 val = str(s.get(f, "") or "")

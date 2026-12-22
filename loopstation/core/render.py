@@ -79,7 +79,7 @@ def _finalize(partial: Path, output: Path, log) -> Path:
             time.sleep(0.5 + k * 0.25)
     for n in range(1, 100):
         alt = output.with_name(f"{output.stem}_moi{'' if n == 1 else n}{output.suffix}")
-        if alt.exists():
+        if name_used(alt):
             continue
         try:
             os.replace(partial, alt)
@@ -90,6 +90,55 @@ def _finalize(partial: Path, output: Path, log) -> Path:
             break
     log(f"Cảnh báo: không đổi tên được file — video đầy đủ đang nằm ở {partial}")
     return partial
+
+
+# ---------- file sẽ ghi, file nguồn ----------
+def _tracklist_file(output: Path) -> Path:
+    return output.with_name(output.stem + "_tracklist.txt")
+
+
+def _project_copy(output: Path) -> Path:
+    return output.with_name(output.stem + "_project.lsproj")
+
+
+def side_files(project: Project, output: str | Path, audio_only: bool = False) -> list[Path]:
+    """Các file kèm mà lượt xuất này sẽ ghi cạnh `output` (bản sao dự án, mốc thời gian, tracklist)."""
+    out, ex = Path(output), project.export
+    music = audio_only or (project.output_kind != "video_only" and project.video.source_audio != "only")
+    files = [_project_copy(out)] if ex.save_project_copy and not audio_only else []
+    files += markers.paths(out) if ex.markers and not audio_only else []
+    if ex.tracklist and music and any(t.enabled for t in project.music.tracks):
+        files.append(_tracklist_file(out))
+    return files
+
+
+def existing_files(project: Project, output: str | Path, audio_only: bool = False) -> list[Path]:
+    """File đã có trên đĩa mà lượt xuất ra `output` sẽ ghi đè: video / nhạc và cả file kèm."""
+    return [p for p in (Path(output), *side_files(project, output, audio_only)) if p.exists()]
+
+
+def name_used(output: Path) -> bool:
+    """Tên này đã có video hoặc bất kỳ file kèm nào (tìm tên thay thế thì tránh hết)."""
+    return output.exists() or side_mark(output)
+
+
+def side_mark(output: Path) -> bool:
+    """Cạnh file này có file kèm do app ghi (bản sao dự án, mốc thời gian, tracklist)."""
+    return any(p.exists() for p in (_project_copy(output), *markers.paths(output), _tracklist_file(output)))
+
+
+def source_clash(project: Project, output: str | Path) -> str:
+    """File nguồn của dự án trùng với file đích ("" = không trùng) — xuất đè lên là mất clip / nhạc gốc. Tính cả dòng
+    đang bỏ tick; so theo đường dẫn thật, không phân biệt chữ hoa / thường."""
+    v, m = project.video, project.music
+    out = os.path.normcase(os.path.realpath(output))
+    for p in (*(c.path for c in v.clips), v.intro, v.outro, v.logo, *(t.path for t in m.tracks),
+              *(a.path for a in m.ambient)):
+        if not p or p.startswith("builtin:"):
+            continue
+        if os.path.normcase(os.path.realpath(p)) == out:
+            return p
+    return ""
 
 
 class RenderJob:
@@ -135,6 +184,10 @@ class RenderJob:
     def run(self) -> Path:
         t0 = time.time()
         try:
+            src = source_clash(self.project, self.output)
+            if src:
+                raise RenderError(f"File xuất trùng với file nguồn của dự án:\n{src}\n\nXuất vào đó sẽ làm mất file gốc — "
+                                  "đổi tên file hoặc thư mục lưu.")
             out = self._run_audio() if self.audio_only else self._run()
             self.log(f"Hoàn tất sau {_fmt_dur(time.time() - t0)}: {out}")
             return out
@@ -381,7 +434,7 @@ class RenderJob:
             def write_tracklist() -> None:
                 t_paths = {t: tl.track_infos[t].path for t in used_tracks}
                 text, warns = tracklist.build(tl.music_items, t_paths, total)
-                tpath = self.output.with_name(self.output.stem + "_tracklist.txt")
+                tpath = _tracklist_file(self.output)
                 tpath.write_text(text, encoding="utf-8")
                 self.log(f"Tracklist: {tpath}")
                 for w in warns:
@@ -397,8 +450,7 @@ class RenderJob:
                          "(+.csv .srt .edl)")
             self._side_file("mốc thời gian", write_markers)
         if ex.save_project_copy:
-            self._side_file("bản sao dự án",
-                            lambda: proj.save(str(self.output.with_name(self.output.stem + "_project.lsproj"))))
+            self._side_file("bản sao dự án", lambda: proj.save(str(_project_copy(self.output))))
         self.progress(1.0, "Xong!")
         return self.output
 
@@ -510,7 +562,7 @@ class RenderJob:
         if ex.tracklist and tl.music_items:
             def write_tracklist() -> None:
                 text, _warns = tracklist.build(tl.music_items, t_paths, total)
-                tpath = self.output.with_name(self.output.stem + "_tracklist.txt")
+                tpath = _tracklist_file(self.output)
                 tpath.write_text(text, encoding="utf-8")
                 self.log(f"Tracklist: {tpath}")
             self._side_file("tracklist", write_tracklist)
@@ -539,29 +591,34 @@ class RenderJob:
 
     def _deliver(self, done: Path) -> Path:
         """File đã xuất xong (`done`) → file đích. Thư mục đám mây: chép thẳng một lượt vào tên cuối (Drive chỉ tải lên
-        sau khi file đóng; không đổi tên trên Drive — Drive hay giữ file vừa ghi nên đổi tên dễ hỏng). Chép không được
-        (mạng / Drive lỗi, ổ đầy…) thì KHÔNG mất video: chuyển vào thư mục Videos và báo chỗ."""
+        sau khi file đóng; không đổi tên trên Drive — Drive hay giữ file vừa ghi nên đổi tên dễ hỏng). Riêng khi file
+        đích đã có: chép ra tên tạm cạnh đó, đủ rồi mới thay — bấm Huỷ hay Drive lỗi giữa chừng thì bản cũ còn nguyên.
+        Chép không được (mạng / Drive lỗi, ổ đầy…) thì KHÔNG mất video: chuyển vào thư mục Videos và báo chỗ."""
         if not getattr(self, "_cloud", ""):
             return _finalize(done, self.output, self.log)
         size = max(1, done.stat().st_size)
         copied, last = 0, -1
-        tmp, made = self.output, False
+        tmp, made, replace = self.output, False, False
         try:
             dst = None
             for n in range(0, 100):  # file cùng tên đang mở ở chương trình khác: lưu sang tên khác
                 tmp = self.output if n == 0 else self.output.with_name(
                     f"{self.output.stem}_moi{'' if n == 1 else n}{self.output.suffix}")
-                if n and tmp.exists():
+                if n and name_used(tmp):
                     continue
                 try:
+                    if n == 0 and tmp.exists():
+                        open(tmp, "r+b").close()  # đang mở ở chương trình khác → PermissionError → tên khác
+                        tmp, replace = self._drive_temp(), True
                     dst = open(tmp, "wb")
                     made = True
                     break
                 except PermissionError:
+                    replace = False
                     continue
             if dst is None:
                 raise PermissionError(f"không ghi được {self.output}")
-            if tmp != self.output:
+            if tmp != self.output and not replace:
                 self.log(f"Cảnh báo: không ghi đè được {self.output.name} (file đang mở ở chương trình khác?) — "
                          f"lưu thành {tmp.name}.")
             with open(done, "rb") as src, dst:
@@ -574,14 +631,14 @@ class RenderJob:
                         last = pct
                         self.progress(0.999, f"Đang chép lên {self._cloud}… {pct}% ({_fmt_size(copied)}/"
                                              f"{_fmt_size(size)})")
-            out = tmp
+            out = _finalize(tmp, self.output, self.log) if replace else tmp
         except ft.CancelledError:
             if made:
                 tmp.unlink(missing_ok=True)
             done.unlink(missing_ok=True)
             raise
         except OSError as e:
-            if made:  # bản chép dở trên Drive: xoá, đừng để người khác mở nhầm
+            if made:  # bản chép dở trên Drive (file app vừa tạo, không phải bản cũ): xoá, đừng để ai mở nhầm
                 try:
                     tmp.unlink(missing_ok=True)
                 except OSError:
@@ -589,7 +646,11 @@ class RenderJob:
             keep = Path.home() / "Videos" / "KT Loop Station - chưa chép lên Drive"
             try:
                 keep.mkdir(parents=True, exist_ok=True)
-                out = Path(shutil.move(str(done), str(keep / self.output.name)))
+                spot, n = keep / self.output.name, 2
+                while name_used(spot):  # bản cứu của lần lỗi trước cùng tên: giữ cả hai
+                    spot = keep / f"{self.output.stem}_{n}{self.output.suffix}"
+                    n += 1
+                out = Path(shutil.move(str(done), str(spot)))
             except OSError:
                 out = done
             self.log(f"Cảnh báo: không chép được lên {self._cloud} ({e}). Video đầy đủ đang nằm ở {out} — chép "
@@ -598,6 +659,15 @@ class RenderJob:
         done.unlink(missing_ok=True)
         self.log(f"Đã chép lên {self._cloud}: {out}")
         return out
+
+    def _drive_temp(self) -> Path:
+        """Tên tạm chưa dùng cạnh file đích (có ".dang-xuat." nên quét thư mục hàng loạt bỏ qua)."""
+        n = 1
+        while True:
+            tmp = self.output.with_name(f"{self.output.stem}.dang-xuat{'' if n == 1 else n}{self.output.suffix}")
+            if not tmp.exists():
+                return tmp
+            n += 1
 
     def _side_file(self, what: str, fn) -> None:
         try:
@@ -717,9 +787,11 @@ def _fmt_size(b: float) -> str:
     return f"{b:.1f} TB"
 
 
-def output_path(out_dir: str, name: str, own_folder: bool, taken: set[str] | None = None) -> str:
+def output_path(out_dir: str, name: str, own_folder: bool, taken: set[str] | None = None,
+                project: Project | None = None) -> str:
     """Đường dẫn file xuất. own_folder: <thư mục>/<tên>/<tên>.mp4 — mỗi video một thư mục riêng chứa cả file kèm.
-    taken (hàng đợi): tự thêm hậu tố _2, _3… khi trùng trên đĩa hoặc trong hàng đợi, không hỏi."""
+    taken (hàng đợi): tự thêm hậu tố _2, _3… khi trùng trên đĩa hoặc trong hàng đợi, không hỏi. `project`: tính cả
+    file kèm sẽ ghi (bản sao dự án, mốc thời gian…) là trùng."""
     p = Path(name)
     stem, ext = p.stem, p.suffix
 
@@ -729,7 +801,10 @@ def output_path(out_dir: str, name: str, own_folder: bool, taken: set[str] | Non
     if taken is None:
         return str(make(stem))
     cand, n = make(stem), 2
-    while str(cand).lower() in taken or cand.exists():
+    def on_disk(c: Path) -> bool:
+        return bool(existing_files(project, c, project.output_kind == "music_only")) if project else c.exists()
+
+    while str(cand).lower() in taken or on_disk(cand):
         cand = make(f"{stem}_{n}")
         n += 1
     return str(cand)

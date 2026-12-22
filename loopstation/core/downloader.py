@@ -2,10 +2,12 @@
 thành câu dễ hiểu, chạy tiến trình có thể dừng (dọn file dở). Không phụ thuộc Qt."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import threading
 import time
@@ -456,21 +458,60 @@ def _is_partial(name: str) -> bool:
 FORMAT_EXTS = {"mp4": (".mp4", ".mov"), "mkv": (".mkv", ".webm", ".mp4"), "mp3": (".mp3",), "m4a": (".m4a",)}
 
 
-def find_existing(folder: str, vid: str, fmt: str = "mp4") -> Path | None:
-    """File đã tải của video `vid` (tên có "[id].") đúng định dạng đang chọn, trong thư mục lưu hoặc một cấp con."""
+def find_existing(folder: str, vid: str, fmt: str = "mp4", section: str = "") -> Path | None:
+    """File đã tải của video `vid` (tên có "[id].", tải đoạn thì "[id] 1m00-2m30.") đúng định dạng đang chọn, trong
+    thư mục lưu hoặc một cấp con."""
     base = Path(folder)
     exts = FORMAT_EXTS.get(fmt, FORMAT_EXTS["mp4"])
     if not vid or not base.is_dir():
         return None
-    token = f"[{vid}]."
+    token = f"[{vid}] {section_tag(section)}." if section else f"[{vid}]."
     try:
-        level = list(base.iterdir())
+        level = [p for p in base.iterdir() if not p.name.startswith(WORK_PREFIX)]
         for p in level + [c for d in level if d.is_dir() for c in d.iterdir()]:
             if p.is_file() and token in p.name and p.suffix.lower() in exts and not _is_partial(p.name):
                 return p
     except OSError:
         return None
     return None
+
+
+# ---------- tách tiếng ở thư mục làm việc riêng ----------
+WORK_PREFIX = ".ktls-"
+
+
+def makes_audio(o: Options) -> bool:
+    return o.fmt in ("mp3", "m4a") or any(t in ("-x", "--extract-audio") for t in split_extra(o.extra))
+
+
+def work_dir(folder: str, vid: str, section: str) -> str:
+    """Thư mục làm việc khi tách tiếng: yt-dlp tách xong thì xoá file gốc, làm ngay trong thư mục lưu có thể xoá nhầm
+    video cùng tên đã tải từ trước."""
+    return str(Path(folder) / (WORK_PREFIX + hashlib.md5(f"{vid}|{section}".encode()).hexdigest()[:8]))
+
+
+def free_name(dst: Path) -> Path:
+    """`dst` nếu chưa có, không thì "<tên> (2)", "(3)"…"""
+    out, n = dst, 2
+    while out.exists():
+        out, n = dst.with_name(f"{dst.stem} ({n}){dst.suffix}"), n + 1
+    return out
+
+
+def _bring_home(work: str, home: str, media: str) -> str:
+    """Chuyển kết quả từ thư mục làm việc về thư mục lưu, không đè file nào: file tiếng trùng tên thì thêm (2), file
+    kèm (phụ đề, ảnh bìa) đã có thì giữ bản cũ. Trả về đường dẫn file tiếng."""
+    base, main = Path(work), Path(media)
+    for p in [x for x in base.rglob("*") if x.is_file()]:
+        dst = Path(home) / p.relative_to(base)
+        if p == main:
+            dst = free_name(dst)
+            media = str(dst)
+        elif dst.exists():
+            continue
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        p.rename(dst)
+    return media
 
 
 def _clean_partials(folder: str, vid: str) -> None:
@@ -575,8 +616,20 @@ def read_info(exe: list[str], args: list[str], cancel: threading.Event | None = 
 
 
 def run_download(exe: list[str], args: list[str], on_progress: Callable[[Progress], None],
-                 on_stage: Callable[[str], None], cancel: threading.Event, login: str = "", vid: str = "") -> Result:
-    """Tải một video. Dừng (cancel) → kết thúc tiến trình, xoá mảnh dở của video đó, ném CancelledError."""
+                 on_stage: Callable[[str], None], cancel: threading.Event, login: str = "", vid: str = "",
+                 home: str = "") -> Result:
+    """Tải một video. Dừng (cancel) → kết thúc tiến trình, xoá mảnh dở của video đó, ném CancelledError.
+    Có `home` (tách tiếng): `args` tải vào thư mục làm việc riêng (work_dir), xong mới chuyển kết quả về `home`."""
+    if home:
+        work = _opt(args, "-P")
+        try:
+            res = run_download(exe, args, on_progress, on_stage, cancel, login, vid)
+        except (CancelledError, DownloadError):
+            shutil.rmtree(work, ignore_errors=True)
+            raise
+        res.path = _bring_home(work, home, res.path)
+        shutil.rmtree(work, ignore_errors=True)
+        return res
     folder = _opt(args, "-P") or "."
     found: dict[str, str] = {"vid": vid}
     result: list[tuple[str, str]] = []

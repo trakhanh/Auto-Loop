@@ -25,9 +25,9 @@
 
 <br><br>
 
-<img src="docs/screenshots/02-video.png" width="900" alt="Giao diện KT Loop Station: bảng clip bên trái, cột cài đặt, Trình phát bên phải, dòng thời gian ở đáy">
+<img src="docs/screenshots/02-video.png" width="900" alt="Giao diện KT Loop Station: bảng clip bên trái, Trình phát bên phải, dòng thời gian ở đáy">
 
-<sub>Bảng clip · cột cài đặt · <b>Trình phát</b> · <b>dòng thời gian</b> ở đáy — bố cục giống CapCut / Premiere, tự cân theo màn hình</sub>
+<sub>Bảng clip · <b>Trình phát</b>, các thẻ cài đặt ngay bên dưới · <b>dòng thời gian</b> ở đáy — bố cục giống CapCut / Premiere, tự cân theo màn hình</sub>
 
 </div>
 
@@ -156,7 +156,7 @@ Trang <b>Xuất</b> có hàng <b>Bitrate hình</b>: chọn <i>Tự đặt bitrat
 <p align="center"><sub><b>Thư viện mẫu</b> — mỗi mẫu có ví dụ kết quả thật; mẫu của bạn sửa / xoá được, dùng được ở Xuất hàng loạt</sub></p>
 
 <p align="center"><img src="docs/screenshots/04-xuat.png" width="820" alt="Trang Xuất với hàng Bitrate hình và gợi ý độ phân giải theo clip gốc"></p>
-<p align="center"><sub><b>Trang Xuất</b> — gợi ý độ phân giải / fps theo clip gốc, Bitrate hình (mỗi 1 Mbps ≈ 450 MB cho mỗi giờ video)</sub></p>
+<p align="center"><sub><b>Trang Xuất</b> — Bitrate hình (mỗi 1 Mbps ≈ 450 MB cho mỗi giờ video). Ảnh của bản cũ: từ 2.1 tỉ lệ và cỡ khung chọn ở <b>Video › Khung hình</b></sub></p>
 
 </details>
 
@@ -282,13 +282,23 @@ Lấy ảnh theo số ảnh, mỗi N giây, mỗi N khung hình hoặc mỗi l�
 
 | | Bước | Làm gì |
 |:-:|---|---|
-| **1** | **Video** | Kéo thả clip hoặc cả thư mục vào bảng, đặt **số lần phát**. Có clip `loop…` thì bấm **Xen kẽ clip nền…**; có nhiều clip Loop1, Loop2… thì bấm **Xếp lần lượt…**. Độ dài, thứ tự, Intro / Outro ở thẻ **Độ dài** bên cạnh. |
+| **1** | **Video** | Kéo thả clip hoặc cả thư mục vào bảng, đặt **số lần phát**. Có clip `loop…` thì bấm **Xếp clip ▾ › Xen kẽ clip nền…**; có nhiều clip Loop1, Loop2… thì **Xếp clip ▾ › Xếp lần lượt từng loop…**. Cài đặt nằm dưới trình phát: thẻ **Độ dài** (thứ tự, Intro / Outro), **Khung hình** (tỉ lệ 16:9 · 9:16 · 1:1 · 4:5, cỡ), **Tiếng**, **Màu &amp; Logo**. |
 | **2** | **Nhạc &amp; Nền** | Kéo thả bài nhạc — nhạc tự lặp theo độ dài video. Thêm tiếng mưa, chỉnh **Bảng trộn âm** (có nghe thử). |
 | **3** | **Xuất** | Bấm Phát ở **Trình phát** để xem thử, rồi chọn thư mục lưu → **Bắt đầu xuất**, hoặc **Thêm vào hàng đợi** để xuất nhiều video liền nhau. |
 
-**Tải video** (thanh bên, ngay dưới Bắt đầu): dán link → app tự đọc → tick video muốn lấy → **Tải N video**. Lần đầu bấm **Cài công cụ tải**. Cần bản cao hơn / video cần đăng nhập: **Đăng nhập…** ở cột Cài đặt tải.
+**Hàng đợi** (thanh bên): **Thêm vào hàng đợi** ở trang Video / Xuất, đặt tên, làm video tiếp theo; đủ rồi thì mở trang **Hàng đợi** → **Chạy hàng đợi**, máy xuất lần lượt. Sửa, đổi tên, đổi thứ tự từng mục ngay trên trang. File cùng tên đã có sẵn thì app lưu tên khác và báo, không ghi đè.
 
-**Cắt video**: thêm video (hoặc cả thư mục) → chọn thẻ **Chia đoạn** hoặc **Xuất ảnh** → chọn cách cắt / cách lấy ảnh → **Bắt đầu**.
+Các công cụ dưới đây nằm ở thanh bên → **Công cụ nhanh**, không cần mở dự án:
+
+**Tải video**: dán link → app tự đọc → tick video muốn lấy → **Tải N video**. Lần đầu bấm **Cài công cụ tải**. Cần bản cao hơn / video cần đăng nhập: **Đăng nhập…** ở cột Cài đặt tải.
+
+**Cắt & đổi tỉ lệ**: thêm video (hoặc cả thư mục) → chọn thẻ **Chia đoạn**, **Đổi tỉ lệ** hoặc **Xuất ảnh** → chọn cách làm → bấm nút chạy (**Bắt đầu chia** / **Đổi tỉ lệ N video** / **Bắt đầu xuất ảnh**).
+
+**Lọc hình**: mở thư mục render có nhiều bản của từng cảnh (`1_TakeA`, `1_TakeB`…) → phím <kbd>1</kbd> / <kbd>2</kbd> giữ bản đẹp, bản xấu vào thư mục rác, <kbd>Ctrl</kbd>+<kbd>Z</kbd> lấy lại. **Dọn rác tạm** đưa rác vào Thùng rác Windows; ổ không có Thùng rác (USB, ổ mạng) thì app không dọn, để khỏi xoá hẳn file.
+
+**Đổi tên hàng loạt**: thêm thư mục → chọn đánh số theo cảnh hoặc mỗi file một số → xem cột **Tên mới** → **Đổi tên N file**. Không ghi đè, hoàn tác được cả sau khi tắt app.
+
+Lọc hình và Đổi tên hàng loạt chỉ nhận file `mp4, mov, avi, mkv, wmv, jpg, jpeg, png`.
 
 Chọn **kiểu xuất** ở thanh trên cùng: **Video có nhạc** (`.mp4`) · **Chỉ video** (`.mp4`, giữ tiếng gốc clip / thêm tiếng nền) · **Chỉ nhạc** (`.mp3 .m4a .flac .wav`). Thanh bước dưới thanh trên cùng luôn nói việc cần làm tiếp; hướng dẫn có ảnh minh hoạ từng bước nằm ngay trong app: **Hướng dẫn** ở thanh bên hoặc phím <kbd>F1</kbd>.
 

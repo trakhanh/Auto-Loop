@@ -33,6 +33,11 @@ def columns_for(n: int) -> int:
     return 2 if n <= 4 else 3 if n <= 6 else 5
 
 
+def _look(p: Path) -> tuple:
+    """(đường dẫn, cỡ, giờ sửa): khác đi thì hình đang hiện là của file cũ, phải nạp lại."""
+    return (p, *(culling.stamp(p) or ())[:2])
+
+
 class ReviewTile(QFrame):
     """Một file trong lưới Xem lại: ảnh bìa, biểu tượng ảnh / video, tên, dấu có ghi chú. Bấm để xem lớn."""
     clicked = Signal(int)
@@ -158,10 +163,13 @@ class ReviewView(QWidget):
         self._index = -1
         self._mode = "grid"  # "grid" | "preview"
         self._tiles: list[ReviewTile] = []
-        self._tile_paths: list[Path] = []
-        self._shown: Path | None = None  # file đang nạp trong khung xem lớn
+        self._tile_paths: list[tuple] = []  # _look() của từng ô
+        self._shown: tuple | None = None  # _look() của file đang nạp trong khung xem lớn
+        self._cur_mark: tuple | None = None  # dấu của file đang xem, để tìm lại khi file đổi tên
         self._note_name = ""  # tên file mà chữ trong ô ghi chú thuộc về
+        self._note_mark: tuple | None = None  # dấu của file đó lúc nạp ghi chú
         self._note_loaded = ""
+        self._drafts: dict[Path, tuple[str, tuple | None]] = {}  # chữ chưa ghi được xuống đĩa: file → (chữ, dấu file)
         self._build()
         self._show_empty()
 
@@ -352,6 +360,8 @@ class ReviewView(QWidget):
             else:
                 self._page = i // PAGE_SIZE
         elif self._mode == "preview":
+            if old not in self._files or not culling.same_file(self._cur_mark, culling.stamp(old)):
+                old = culling.find_file(self._cur_mark, self._files) or old  # file đang xem vừa đổi tên: đi theo nó
             self._index = self._files.index(old) if old in self._files else min(max(self._index, 0), n - 1)
         if self._mode == "preview":
             self._show_preview()
@@ -388,9 +398,10 @@ class ReviewView(QWidget):
         start = self._page * PAGE_SIZE
         chunk = self._files[start:start + PAGE_SIZE]
         notes = self._notes()
-        if chunk != self._tile_paths or not self._tiles:
+        marks = [_look(p) for p in chunk]  # cùng tên mà file khác thì dựng lại ô
+        if marks != self._tile_paths or not self._tiles:
             self._clear_tiles()
-            self._tile_paths = list(chunk)
+            self._tile_paths = marks
             cols = columns_for(len(chunk))
             rows = math.ceil(len(chunk) / cols)
             for r in range(20):
@@ -438,11 +449,15 @@ class ReviewView(QWidget):
 
     def _show_preview(self) -> None:
         p = self._files[self._index]
-        if p.name != self._note_name or not self._note_dirty():
+        mark = culling.stamp(p)
+        if self._note_dirty() and not (p.name == self._note_name and culling.same_file(self._note_mark, mark)):
+            self.save_note(quiet=True)  # khung sắp sang file khác: cất chữ đang gõ trước
+        if p.name != self._note_name or not self._note_dirty() or not culling.same_file(self._note_mark, mark):
             self._load_note(p)  # cùng file, chưa gõ gì: đọc lại (Ctrl+Z có thể vừa trả ghi chú về)
-        if self._shown != p:
+        self._cur_mark = mark
+        if self._shown != _look(p):
             self.panel.load(p, self.host.speed(), self.host.muted())
-            self._shown = p
+            self._shown = _look(p)
         n = len(self._files)
         self.counter_label.setText(f"{self._index + 1} / {n}")
         self.prev_btn.setEnabled(self._index > 0)
@@ -478,9 +493,20 @@ class ReviewView(QWidget):
     def _close_preview(self) -> None:
         self.panel.clear()
         self._shown = None
+        self._cur_mark = None
         self._note_name = ""
+        self._note_mark = None
         self._note_loaded = ""
         self.note_edit.clear()
+
+    def forget(self) -> None:
+        """Tên file trong thư mục vừa đổi (trang Đổi tên): bỏ hết ảnh, ghi chú, ô đang nạp theo tên cũ. refresh() sau đó
+        nạp lại từ đĩa và tới đúng file đang xem dưới tên mới."""
+        mark = self._cur_mark
+        self._close_preview()
+        self._clear_tiles()
+        self._files = []
+        self._cur_mark = mark
 
     def toggle_play(self) -> None:
         if self._mode == "preview" and self.panel.is_video():
@@ -492,41 +518,102 @@ class ReviewView(QWidget):
     # ================================================================ ghi chú
     def _load_note(self, p: Path) -> None:
         text = self._notes().get(p.name, "")
-        self.note_edit.setPlainText(text)
-        self._note_name, self._note_loaded = p.name, text
+        self.note_edit.setPlainText(self._drafts_here().get(p.name, text))  # chữ chưa ghi được thì hiện lại chữ đó
+        self._note_name, self._note_mark, self._note_loaded = p.name, culling.stamp(p), text
 
     def _note_dirty(self) -> bool:
         return self.note_edit.toPlainText().strip() != self._note_loaded.strip()
 
+    def hold_note(self, name: str, text: str) -> None:
+        """Chữ chưa ghi được xuống đĩa: giữ trong app, lần lưu sau ghi tiếp."""
+        folder = self._folder()
+        if folder is not None:
+            self._drafts[folder / name] = (text, culling.stamp(folder / name))
+
+    def _drafts_here(self) -> dict[str, str]:
+        """{tên file: chữ chưa ghi được} của thư mục đang mở; file đã đổi tên thì theo tên mới."""
+        folder = self._folder()
+        out = {}
+        for p, (text, mark) in list(self._drafts.items()):
+            if p.parent != folder:
+                continue
+            if not culling.same_file(mark, culling.stamp(p)):
+                q = culling.find_file(mark, scenes.scan(folder))
+                if q is None:
+                    continue
+                self._drafts[q] = self._drafts.pop(p)
+                p = q
+            out[p.name] = text
+        return out
+
     def save_note(self, quiet: bool = False) -> None:
         """Ghi chữ trong ô ghi chú vào .renderrefine_notes.json (đọc lại file trước để không đè ghi chú thẻ Lọc vừa
-        đổi). Chữ trống thì bỏ khoá. `quiet`: tự lưu khi chuyển file — không báo, chỉ ghi khi có đổi."""
+        đổi). Chữ trống thì bỏ khoá. Chỉ ghi khi người dùng có sửa chữ. `quiet`: tự lưu khi chuyển file — không báo khi
+        xong. Ghi không được thì báo và giữ chữ lại để lần sau ghi tiếp."""
         folder = self._folder()
         if self._mode != "preview" or not self._note_name or folder is None:
             return
         name = self._note_name
-        if not (folder / name).exists():
+        mark = culling.stamp(folder / name)
+        if mark is None:
             return  # file vừa bị chuyển / xoá ở chỗ khác: không để lại ghi chú mồ côi
         text = self.note_edit.toPlainText().strip()
-        notes = culling.load_notes(folder)
-        if text == notes.get(name, "").strip():
-            self._note_loaded = text
+        dirty = self._note_dirty()
+        if not culling.same_file(self._note_mark, mark):
+            if dirty and text:
+                self._park_note(folder, name, text)
+            self._note_name = ""  # ô chữ không thuộc về file này nữa
             if not quiet:
-                self.host.notice.emit(f"Ghi chú của {name} đã được lưu", "info")
+                self.refresh()
             return
-        if text:
-            notes[name] = text
+        todo = self._drafts_here()
+        if dirty:
+            todo[name] = text
         else:
-            notes.pop(name, None)
-        self.host._write_notes(notes)
+            todo.pop(name, None)  # đã sửa về đúng chữ trên đĩa
+            self._drafts.pop(folder / name, None)
+        notes = culling.load_notes(folder)
+        if any(notes.get(n, "").strip() != t for n, t in todo.items()):
+            for n, t in todo.items():
+                if t:
+                    notes[n] = t
+                else:
+                    notes.pop(n, None)
+            if not self.host._write_notes(notes, " — chữ vừa gõ vẫn giữ trong app, thử lại bằng Ctrl+S"):
+                for n, t in todo.items():
+                    self.hold_note(n, t)
+                return
+        for n in todo:
+            self._drafts.pop(folder / n, None)
         self._note_loaded = text
-        if not quiet:
+        if quiet:
+            return
+        if not dirty:
+            self.host.notice.emit(f"Ghi chú của {name} đã được lưu", "info")
+        else:
             self.host.notice.emit(f"Đã lưu ghi chú · {name}" if text else f"Đã xoá ghi chú · {name}", "ok")
+
+    def _park_note(self, folder: Path, name: str, text: str) -> None:
+        """File đang ghi chú đã bị thay bằng file khác cùng tên ở ngoài app: không gắn chữ vào file mới, giữ dưới tên
+        riêng (file cũ chỉ đổi tên thì ghi chú theo tên mới của nó)."""
+        notes = culling.load_notes(folder)
+        q = culling.find_file(self._note_mark, scenes.scan(folder))
+        key = q.name if q is not None and not notes.get(q.name) else culling.orphan_key(name, notes)
+        notes[key] = text
+        if self.host._write_notes(notes):
+            self.host.notice.emit(f"{name} vừa bị thay bằng file khác ở ngoài app — ghi chú đang gõ được giữ dưới tên "
+                                  f"“{key}”", "warn")
+        else:
+            self._drafts[folder / name] = (text, self._note_mark)
 
     # ================================================================ xoá
     def delete_current(self) -> None:
         p = self.current()
         if p is None:
+            return
+        if p.exists() and self._shown is not None and self._shown != _look(p):
+            self.refresh()  # tên này nay là file khác: phải thấy file rồi mới xoá
+            self.host.notice.emit(f"{p.name} vừa thay đổi ở ngoài app — đã nạp lại, xem lại rồi hãy xoá", "warn")
             return
         if not self.host._ask("Chuyển vào thư mục rác", f"Chuyển {p.name} vào thư mục rác?\n"
                                                        "Vẫn lấy lại được bằng Ctrl+Z."):

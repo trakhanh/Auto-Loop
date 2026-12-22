@@ -320,10 +320,23 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(4000, self._check_disk)
         self._editing_item: rq.QueueItem | None = None  # mục hàng đợi đang mở lại để sửa ("Sửa mục này")
         self._auto_name = ""  # tên file app tự gợi ý ("Tập 33") — người dùng tự gõ tên khác thì không đè
-        self.queue: list[rq.QueueItem] = rq.load(ffmpeg_tools.data_dir() / QUEUE_FILE)
+        self.queue: list[rq.QueueItem] = []
+        self._queue_unread = self._resume_late = False  # queue.json có mà chưa đọc được: không lưu đè lên nó
+        self._queue_timer = QTimer(self)
+        self._queue_timer.setInterval(5000)
+        self._queue_timer.timeout.connect(self._reread_queue)
+        try:
+            self.queue = rq.load(ffmpeg_tools.data_dir() / QUEUE_FILE)
+        except OSError:
+            self._queue_unread = True
+            QTimer.singleShot(1500, lambda: self.notify(
+                "Chưa đọc được hàng đợi đã lưu (file đang bị chương trình khác giữ?) — app tự thử lại, không ghi đè "
+                "hàng đợi cũ.", "warn", 8000))
+            self._queue_timer.start()
         self._queue_running = False
         self._queue_item: rq.QueueItem | None = None
         self._queue_results: list[str] = []
+        self._queue_renamed: list[tuple[str, str]] = []  # lượt chạy này: (tên cũ, tên mới) của mục phải đổi tên
         self._queue_only: set[int] | None = None  # chỉ chạy các mục này (Xuất N bản nhạc), None = cả hàng đợi
         self._size_redo = False
         self._closing = False
@@ -1508,15 +1521,21 @@ class MainWindow(QMainWindow):
         if not self.project_path:
             self.save_project_as()
             return
+        self._save_to(self.project_path)
+
+    def _save_to(self, path: str) -> bool:
+        """Ghi dự án ra `path`; ghi xong mới coi `path` là file của dự án (lỗi thì vẫn giữ file cũ)."""
         try:
-            self.collect_project().save(self.project_path)
+            self.collect_project().save(path)
         except OSError as e:
             QMessageBox.critical(self, "Không lưu được dự án",
-                                 f"Không ghi được file:\n{self.project_path}\n\n{e}\n\n"
+                                 f"Không ghi được file:\n{path}\n\n{e}\n\n"
                                  "Thư mục chỉ đọc, ổ đầy hoặc USB đã rút? Thử “Lưu thành…” vào chỗ khác.")
-            return
-        self.notify(f"Đã lưu dự án: {os.path.basename(self.project_path)}")
+            return False
+        self.project_path = path
+        self.notify(f"Đã lưu dự án: {os.path.basename(path)}")
         self._update_title()
+        return True
 
     def save_project_as(self) -> None:
         start = os.path.join(self.settings.value("dir/project", ""),
@@ -1526,9 +1545,8 @@ class MainWindow(QMainWindow):
             return
         if not path.endswith(PROJECT_EXT):
             path += PROJECT_EXT
-        self.project_path = path
-        self.settings.setValue("dir/project", os.path.dirname(path))
-        self.save_project()
+        if self._save_to(path):
+            self.settings.setValue("dir/project", os.path.dirname(path))
 
     def _update_title(self) -> None:
         name = self.name_edit.text().strip() or "Dự án"
@@ -2192,14 +2210,31 @@ class MainWindow(QMainWindow):
         name = strip_ext(clean_filename(ex.filename) or default_name, ext) + ext
         if for_queue:  # không hỏi: tự thêm hậu tố để không trùng file hay mục khác trong hàng đợi
             self.settings.setValue("dir/output", ex.output_dir)
-            return output_path(ex.output_dir, name, ex.own_folder,
-                               {i.output.lower() for i in self.queue if not i.finished})
+            return output_path(ex.output_dir, name, ex.own_folder, self._queue_names(), proj)
         out = output_path(ex.output_dir, name, ex.own_folder)
-        if os.path.exists(out) and QMessageBox.question(
-                self, "Ghi đè?", f"File đã tồn tại:\n{out}\n\nGhi đè?") != QMessageBox.StandardButton.Yes:
+        src = render.source_clash(proj, out)
+        if src:
+            QMessageBox.warning(self, "Trùng file nguồn", f"File xuất trùng với file nguồn của dự án:\n{src}\n\n"
+                                "Xuất vào đó sẽ làm mất file gốc. Đổi tên file hoặc thư mục lưu ở trang Xuất.")
+            return None
+        have = render.existing_files(proj, out, proj.output_kind == "music_only")
+        twin = next((i for i in self.queue if not i.finished and i.output.lower() == out.lower()), None)
+        ask = []
+        if have:
+            ask.append("File đã tồn tại:\n" + "\n".join(map(str, have)))
+        if twin is not None:
+            ask.append(f"Mục “{Path(out).stem}” đang chờ trong hàng đợi cũng lưu vào tên này — tới lượt, mục đó sẽ tự "
+                       "lưu sang tên khác để giữ file xuất bây giờ.")
+        if ask and QMessageBox.question(self, "Ghi đè?" if have else "Trùng tên với hàng đợi",
+                                        "\n\n".join(ask) + ("\n\nGhi đè?" if have else "\n\nVẫn xuất?")) \
+                != QMessageBox.StandardButton.Yes:
             return None
         self.settings.setValue("dir/output", ex.output_dir)
         return out
+
+    def _queue_names(self, skip: rq.QueueItem | None = None) -> set[str]:
+        """Đường dẫn các mục còn có thể xuất ra (kể cả mục lỗi / đã huỷ: bấm Chạy lại là dùng tên đó)."""
+        return {i.output.lower() for i in self.queue if i is not skip and i.status != "done"}
 
     def start_render(self) -> None:
         if self.mode == "music_only":
@@ -2240,7 +2275,7 @@ class MainWindow(QMainWindow):
         fmt = encoders.AUDIO_FORMATS[proj.music.export_format]
         name = clean_filename(ex.filename) or os.path.splitext(default_output_name(proj))[0].replace("_", "_nhac_", 1)
         seeds = tl.version_seeds or [proj.music.seed]
-        used = {i.output.lower() for i in self.queue if not i.finished} | (taken or set())
+        used = self._queue_names() | (taken or set())
         outs = render.version_outputs(ex.output_dir, name, fmt.ext, ex.own_folder, len(seeds), used)
         items = []
         for k, (seed, out) in enumerate(zip(seeds, outs)):
@@ -2528,7 +2563,7 @@ class MainWindow(QMainWindow):
                 self._set_combo_data(self.video_tab.order, "shuffle")  # bảng đang mở cũng chuyển, thấy ngay trên bảng
         ex = proj.export
         taken = self._taken_names(proj, ".mp4")
-        outs = {i.output.lower() for i in self.queue if not i.finished}
+        outs = self._queue_names()
         seen: set[tuple] = set()
         used = {proj.video.seed}
         tl0 = timeline.build(proj)
@@ -2557,7 +2592,7 @@ class MainWindow(QMainWindow):
             if best is None:
                 break
             p, tl = best
-            out = output_path(ex.output_dir, name + ".mp4", ex.own_folder, outs)
+            out = output_path(ex.output_dir, name + ".mp4", ex.own_folder, outs, p)
             outs.add(out.lower())
             taken.add(name.lower())
             added.append(rq.QueueItem(project=p, output=out, kind="video", seconds=tl.total,
@@ -2591,8 +2626,8 @@ class MainWindow(QMainWindow):
         if not name or name == old.stem:
             return
         new = rq.renamed_output(item.output, name, item.project.export.own_folder)
-        others = {i.output.lower() for i in self.queue if i is not item and not i.finished}
-        if new.lower() != item.output.lower() and (new.lower() in others or os.path.exists(new)):
+        if new.lower() != item.output.lower() and (
+                new.lower() in self._queue_names(item) or render.existing_files(item.project, new, item.kind == "audio")):
             QMessageBox.warning(self, "Tên đã có", f"Đã có file hoặc mục khác tên “{name}”:\n{new}\n\nChọn tên khác.")
             return
         item.output = new
@@ -2638,9 +2673,17 @@ class MainWindow(QMainWindow):
         proj = self.collect_project()
         proj.video.clips = []
         proj.export.filename = ""
+        kept = self._leave_project()
         self.load_project(proj)
         self.go_to(0)
-        self.notify("Bảng clip đã trống — thêm file video tiếp theo (Thư viện mẫu… để áp mẫu).", "info", 4500)
+        self.notify(f"Bảng clip đã trống — thêm file video tiếp theo (Thư viện mẫu… để áp mẫu).{kept}", "info",
+                    7000 if kept else 4500)
+
+    def _leave_project(self) -> str:
+        """Sắp mở nội dung KHÁC file dự án đang mở (bản tự lưu, video tiếp theo, mục hàng đợi…): bỏ đường dẫn đó để
+        Ctrl+S hỏi "Lưu thành…" thay vì ghi đè. Trả về câu báo thêm ("" = chưa mở file dự án nào)."""
+        path, self.project_path = self.project_path, None
+        return f" File dự án “{Path(path).name}” giữ nguyên — Ctrl+S sẽ hỏi lưu thành file mới." if path else ""
 
     def _set_editing(self, item: rq.QueueItem | None) -> None:
         self._editing_item = item
@@ -2709,13 +2752,17 @@ class MainWindow(QMainWindow):
         except Exception as e:  # noqa: BLE001
             QMessageBox.critical(self, "Không mở được", str(e))
             return
+        kept = self._leave_project()
         self.load_project(proj)
         self.restore_banner.setVisible(False)
-        self.notify(f"Đã mở bản tự lưu {Path(path).stem.removeprefix('tu-luu_')}.", "ok", 4000)
+        self.notify(f"Đã mở bản tự lưu {Path(path).stem.removeprefix('tu-luu_')}.{kept}", "ok", 7000 if kept else 4000)
 
     def _maybe_resume_queue(self) -> None:
         """Lần trước app tắt ngang lúc hàng đợi đang chạy: hỏi chạy tiếp (đếm ngược 60 giây rồi tự chạy)."""
         if getattr(self, "_resume_asked", False) or self._closing:
+            return
+        self._resume_late = self._queue_unread
+        if self._resume_late:
             return
         self._resume_asked = True
         if str(self.settings.value("queue/was_running", "")) != "running":
@@ -2894,9 +2941,11 @@ class MainWindow(QMainWindow):
                 "này (lưu dự án trước nếu cần). Sửa xong bấm “Cập nhật …” ở trang Xuất.") \
                 != QMessageBox.StandardButton.Yes:
             return
+        kept = self._leave_project()
         self.load_project(copy.deepcopy(item.project), editing=item)
         self.go_to(0)
-        self.notify(f"Đang sửa “{Path(item.output).stem}” — sửa xong bấm Cập nhật mục (dải tím phía trên).", "info", 5000)
+        self.notify(f"Đang sửa “{Path(item.output).stem}” — sửa xong bấm Cập nhật mục (dải tím phía trên).{kept}",
+                    "info", 8000 if kept else 5000)
 
     def batch_from_folders(self) -> None:
         """Mỗi thư mục con = một video, dựng theo dự án đang mở làm khuôn rồi thêm cả loạt vào hàng đợi."""
@@ -2918,7 +2967,7 @@ class MainWindow(QMainWindow):
         w.dispose(dlg)
         if not accepted or not projects:
             return
-        taken = {i.output.lower() for i in self.queue if not i.finished}
+        taken = self._queue_names()
         added = []
         for p in projects:
             if p.output_kind == "music_only":
@@ -2927,10 +2976,10 @@ class MainWindow(QMainWindow):
                     items = self._audio_versions(p, taken) or []
                 else:
                     fmt = encoders.AUDIO_FORMATS[p.music.export_format]
-                    out = output_path(p.export.output_dir, p.export.filename + fmt.ext, p.export.own_folder, taken)
+                    out = output_path(p.export.output_dir, p.export.filename + fmt.ext, p.export.own_folder, taken, p)
                     items = [rq.QueueItem(project=p, output=out, kind="audio")]
             else:
-                out = output_path(p.export.output_dir, p.export.filename + ".mp4", p.export.own_folder, taken)
+                out = output_path(p.export.output_dir, p.export.filename + ".mp4", p.export.own_folder, taken, p)
                 items = [rq.QueueItem(project=p, output=out, kind="video")]
             for it in items:
                 taken.add(it.output.lower())
@@ -2964,7 +3013,36 @@ class MainWindow(QMainWindow):
         self._mark_queue_running(True)
         self._queue_running = True
         self._queue_results = []
+        self._queue_renamed = []
         self._run_next()
+
+    def _keep_existing(self, item: rq.QueueItem) -> None:
+        """Tới lượt `item` mà file đích đã có (vừa xuất thẳng, mục khác cùng tên đã xong…): file có mặt là file đã
+        hoàn chỉnh → giữ nguyên, mục này lưu sang tên khác (cả thư mục riêng) và báo rõ."""
+        audio = item.kind == "audio"
+        have = render.existing_files(item.project, item.output, audio)
+        if not have:
+            return
+        old = Path(item.output)
+        item.output = rq.unique_output(item.output, self._queue_names(item), item.project.export.own_folder,
+                                       lambda p: bool(render.existing_files(item.project, p, audio)))
+        new = Path(item.output)
+        if not audio:
+            item.project.export.filename = new.stem
+        self._queue_renamed.append((old.stem, new.stem))
+        if self._queue_only:  # tên các mục của nhóm đang chạy đã ghi lại để lần sau chạy tiếp
+            self._mark_queue_running(not self._pause_after)
+        if item is self._editing_item:
+            self._set_editing(item)
+        text = f"“{have[0].name}” đã có sẵn — giữ nguyên, mục này lưu thành “{new.name}”."
+        self.export_tab.append_log(text)
+        self.notify(text, "warn", 8000)
+
+    def _renamed_text(self) -> str:
+        """Phần thêm vào câu báo hàng đợi xong: mục nào đã lưu sang tên khác."""
+        names = [f"“{a}” → “{b}”" for a, b in self._queue_renamed]
+        more = f" (+{len(names) - 5} mục)" if len(names) > 5 else ""
+        return "\n\nĐã lưu sang tên khác để giữ file có sẵn: " + ", ".join(names[:5]) + more if names else ""
 
     def _run_next(self) -> None:
         if self.job or self._closing or not self._queue_running:  # đã huỷ / tạm dừng trong lúc chờ
@@ -3008,8 +3086,10 @@ class MainWindow(QMainWindow):
                 self._shutdown_countdown(ok, bad)
                 return
             self._queue_progress(1.0, f"Hàng đợi xong: {ok} thành công, {bad} lỗi.")
-            QMessageBox.information(self, "Hàng đợi xong", f"Đã chạy xong hàng đợi: {ok} thành công, {bad} lỗi.")
+            QMessageBox.information(self, "Hàng đợi xong", f"Đã chạy xong hàng đợi: {ok} thành công, {bad} lỗi."
+                                    + self._renamed_text())
             return
+        self._keep_existing(item)
         item.status, item.message = "running", ""
         self._queue_item = item
         self.queue_page.set_queue(self.queue)
@@ -3062,14 +3142,36 @@ class MainWindow(QMainWindow):
                        creationflags=ffmpeg_tools.CREATE_NO_WINDOW)
         box = QMessageBox(self)
         box.setWindowTitle("Sắp tắt máy")
-        box.setText(f"Hàng đợi xong: {ok} thành công, {bad} lỗi.\nMáy sẽ tự tắt sau 2 phút.")
+        box.setText(f"Hàng đợi xong: {ok} thành công, {bad} lỗi.\nMáy sẽ tự tắt sau 2 phút."
+                    + self._renamed_text())
         cancel = box.addButton("Huỷ tắt máy", QMessageBox.ButtonRole.RejectRole)
         box.exec()
         if box.clickedButton() is cancel:
             subprocess.run(["shutdown", "/a"], creationflags=ffmpeg_tools.CREATE_NO_WINDOW)
             self.settings_page.shutdown.setChecked(False)
 
+    def _reread_queue(self) -> bool:
+        """Lúc mở app chưa đọc được queue.json: thử lại; được thì đưa các mục cũ lên đầu hàng đợi đang có."""
+        if self._queue_unread:
+            try:
+                old = rq.load(ffmpeg_tools.data_dir() / QUEUE_FILE, 6 if self._closing else 1)
+            except OSError:
+                return False
+            self._queue_unread = False
+            self._queue_timer.stop()
+            self.queue[:0] = old
+            self.queue_page.set_queue(self.queue)
+            self._refresh_eta()
+            if old and not self._closing:
+                self.notify(f"Đã đọc lại được hàng đợi: {len(old)} mục.", "ok", 4000)
+                if self._resume_late:  # hỏi chạy tiếp đã hoãn vì lúc đó chưa có hàng đợi
+                    self._maybe_resume_queue()
+        return True
+
     def _save_queue(self) -> None:
+        if not self._reread_queue():  # chưa đọc được hàng đợi cũ: lưu bây giờ là mất nó
+            self._refresh_eta()
+            return
         try:
             rq.save(self.queue, ffmpeg_tools.data_dir() / QUEUE_FILE)
         except OSError:
@@ -3383,7 +3485,7 @@ class MainWindow(QMainWindow):
                 return
             self.export_tab.out_dir.setText(d)
         template = self.collect_project()
-        taken = {i.output.lower() for i in self.queue if not i.finished}
+        taken = self._queue_names()
         added = []
         for ep, files in groups.items():
             p = copy.deepcopy(template)
@@ -3391,7 +3493,7 @@ class MainWindow(QMainWindow):
             if not p.video.clips:
                 continue
             p.export.filename = f"Tập {ep}"
-            out = output_path(p.export.output_dir, p.export.filename + ".mp4", p.export.own_folder, taken)
+            out = output_path(p.export.output_dir, p.export.filename + ".mp4", p.export.own_folder, taken, p)
             taken.add(out.lower())
             secs = 0.0
             try:
@@ -3410,7 +3512,10 @@ class MainWindow(QMainWindow):
         self._save_queue()
         cleared = self.collect_project()  # bảng trống chờ mùa sau, giữ mọi cài đặt
         cleared.video.clips, cleared.export.filename = [], ""
+        kept = self._leave_project()  # như Video tiếp theo: bảng trống không thuộc file dự án đang mở
         self.load_project(cleared)
+        if kept:
+            self.notify(f"Bảng clip đã trống.{kept}", "info", 7000)
         pending = sum(1 for i in self.queue if i.status == "pending")
         box = QueueAddedDialog(template.export.output_dir, "", pending, not (self.job or self._queue_running), self,
                                lines=[f"<b>{html.escape(Path(i.output).stem)}</b> — {html.escape(i.summary)}"
@@ -3596,6 +3701,8 @@ class MainWindow(QMainWindow):
         kind = self._job_kind
         if output and kind in ("video", "queue"):
             self._record_speed()
+        # bấm Dừng ngay đúng lúc đang đổi tên file cuối: file vẫn xong (không có lỗi "cancel") nhưng hàng đợi phải dừng
+        stop = error == "cancel" or bool(getattr(getattr(self.job, "runner", None), "cancelled", False))
         self.job = None
         if self._closing:  # đang đóng app: mục hàng đợi dở đã được đặt lại "Đang chờ" trong closeEvent
             return
@@ -3605,7 +3712,7 @@ class MainWindow(QMainWindow):
         elif self._size_redo:
             self._size_redo = False
             self._schedule()
-        continuing = kind == "queue" and error != "cancel"
+        continuing = kind == "queue" and not stop
         self.export_tab.set_running(continuing, clear_log=False)
         self.queue_page.set_running(continuing, queue=continuing)
         self.accent_line.set_running(continuing)
@@ -3620,11 +3727,12 @@ class MainWindow(QMainWindow):
                 self._queue_results.append(item.status)
             self.queue_page.set_queue(self.queue)
             self._save_queue()
-            if error == "cancel":
+            if stop:
                 self._mark_queue_running(False)
                 self._queue_running = False
                 self._queue_item = None
-                self._queue_progress(0, "Đã dừng hàng đợi.")
+                self._queue_progress(0, "Đã dừng hàng đợi." + (" Video vừa rồi đã kịp xuất xong." if output else "")
+                                     + self._renamed_text().replace("\n\n", " "))
             else:
                 QTimer.singleShot(300, self._run_next)
             return

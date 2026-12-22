@@ -255,6 +255,7 @@ class LoginDialog(QDialog):
         self.setWindowTitle("Đăng nhập trong app — KT Loop Station")
         self._profile = app_profile(storage)
         self._out = webcookies.cookie_file() if storage is None else Path(storage) / "cookies.txt"
+        self._closing = False
         v = QVBoxLayout(self)
         v.setContentsMargins(12, 12, 12, 12)
         tip = QLabel("Chọn trang, đăng nhập tài khoản của bạn như trên trình duyệt thường. Xong bấm <b>Xong</b> — app "
@@ -304,16 +305,26 @@ class LoginDialog(QDialog):
         def write(items: list) -> None:
             sites = webcookies.logged_in(items)
             if items:
-                webcookies.write(items, self._out)
-            self.done.emit(sites)
+                try:
+                    webcookies.write(items, self._out)
+                except OSError:  # không ghi được (ổ đầy, bị chặn): coi như chưa đăng nhập, cửa sổ vẫn đóng được
+                    sites = []
+            if items or not self._out.is_file():  # đọc không ra gì mà đã có đăng nhập cũ: giữ nguyên, không báo sai
+                self.done.emit(sites)
             if on_done:
                 on_done(sites)
         collect_cookies(self._profile, write)
 
+    def _save_then(self, close) -> None:
+        """Đọc đăng nhập xong mới đóng: đóng trước thì cửa sổ bị xoá, trang Tải video không biết đã đăng nhập."""
+        if self._closing:
+            return
+        self._closing = True
+        self.status.setText("Đang lưu đăng nhập…")
+        self.done_export(lambda _sites: close())
+
     def accept(self) -> None:
-        self.done_export()
-        super().accept()
+        self._save_then(super().accept)
 
     def reject(self) -> None:
-        self.done_export()
-        super().reject()
+        self._save_then(super().reject)

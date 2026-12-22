@@ -1,0 +1,4 @@
+# coding: utf-8
+# Chỉ máy tạo bộ cài mới cần (packaging\build.py); chạy app thì cài requirements.txt là đủ
+-r ../requirements.txt
+pyinstaller>=6.22

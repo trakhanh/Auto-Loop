@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import os
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -195,12 +197,22 @@ def save(items: list[QueueItem], path: Path) -> None:
     atomic_write(path, json.dumps([i.to_dict() for i in items], ensure_ascii=False, indent=1))
 
 
-def load(path: Path) -> list[QueueItem]:
-    if not path.is_file():
-        return []
+def load(path: Path, tries: int = 6) -> list[QueueItem]:
+    """Đọc hàng đợi đã lưu; chưa có file → rỗng. File có mà không đọc được (đang bị phần mềm khác giữ) thì thử
+    `tries` lần (~1 giây) rồi ném OSError — KHÔNG trả về rỗng, để nơi gọi không lưu đè hàng đợi trống lên file còn tốt."""
+    for k in range(tries):
+        try:
+            raw = path.read_bytes()
+            break
+        except FileNotFoundError:
+            return []
+        except OSError:
+            if k == tries - 1:
+                raise
+            time.sleep(0.2)
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001
+        data = json.loads(raw.decode("utf-8-sig"))
+    except (ValueError, RecursionError):
         data = None
     items, bad = [], data is None or not isinstance(data, list)
     for d in data if isinstance(data, list) else []:
@@ -208,19 +220,20 @@ def load(path: Path) -> list[QueueItem]:
             items.append(QueueItem.from_dict(d))
         except Exception:  # noqa: BLE001
             bad = True
-    if bad:  # giữ lại bản gốc để không mất dữ liệu khi lưu đè
-        try:
-            path.with_name(path.stem + ".hong.json").write_bytes(path.read_bytes())
-        except OSError:
-            pass
+    if bad:  # giữ lại bản gốc để không mất dữ liệu khi lưu đè (không cất được → ném OSError, nơi gọi không lưu đè)
+        keep, n = path.with_name(path.stem + ".hong.json"), 2
+        while keep.exists() and keep.read_bytes() != raw:  # bản hỏng của lần trước: giữ cả hai
+            keep = path.with_name(f"{path.stem}.hong{n}.json")
+            n += 1
+        keep.write_bytes(raw)
     return items
 
 
-def unique_output(path: str, taken: set[str]) -> str:
-    """Thêm hậu tố _2, _3… nếu đường dẫn đã có trên đĩa hoặc trong hàng đợi."""
-    p = Path(path)
-    cand, n = p, 2
-    while str(cand).lower() in taken or cand.exists():
-        cand = p.with_name(f"{p.stem}_{n}{p.suffix}")
+def unique_output(path: str, taken: set[str], own_folder: bool = False, used=os.path.exists) -> str:
+    """Thêm hậu tố _2, _3… nếu đường dẫn đã có trên đĩa hoặc trong hàng đợi. `own_folder`: đổi cả tên thư mục riêng.
+    `used(đường dẫn)`: cách xét đã có trên đĩa (vd tính cả file kèm)."""
+    stem, cand, n = Path(path).stem, path, 2
+    while cand.lower() in taken or used(cand):
+        cand = renamed_output(path, f"{stem}_{n}", own_folder)
         n += 1
-    return str(cand)
+    return cand

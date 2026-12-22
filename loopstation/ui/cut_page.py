@@ -179,7 +179,7 @@ class CutPage(QWidget):
         self._refresh_timer.timeout.connect(self._refresh)
         self.status: dict[str, dict[str, str]] = {k: {} for k, _ in TABS}
         self.status_text: dict[str, dict[str, str]] = {k: {} for k, _ in TABS}
-        self._stopped: dict[tuple[str, str], tuple[Path, str, list[Path]]] = {}
+        self._stopped: dict[tuple[str, str], tuple[Path, str, list[Path], tuple]] = {}
         self._encoder = "libx264"
         self._busy = False
         self._runner: ffmpeg_tools.Runner | None = None
@@ -1115,7 +1115,16 @@ class CutPage(QWidget):
             folder = self.folder(tab)
         self._read_settings()
         job = replace(self._job(tab))  # bản sao: đổi cài đặt lúc đang chạy không ảnh hưởng lượt này
-        reuse = {p: self._stopped.pop((tab, p)) for p in todo if (tab, p) in self._stopped}
+        reuse = {}
+        for p in todo:
+            old = self._stopped.pop((tab, p), None)
+            if old is None:
+                continue
+            if old[3] == self._run_key(folder, job):
+                reuse[p] = old
+            elif old[2]:  # đã đổi thư mục / cài đặt: file của lượt trước không phải bản dở của lượt này → không xoá
+                self._log(f"{Path(p).name}: đã đổi thư mục hoặc cài đặt — giữ nguyên {len(old[2])} "
+                          f"{self._unit(tab)} của lượt bị dừng ở {old[0]}")
         for p in todo:
             self.status[tab][p] = "wait"
             self.status_text[tab][p] = "Chờ"
@@ -1132,6 +1141,11 @@ class CutPage(QWidget):
         args = (self._runner, tab, todo, job, Path(folder), self._encoder, {p: self.infos[p] for p in todo}, reuse,
                 {p: self.roots.get(p) for p in todo})
         threading.Thread(target=self._work, args=args, daemon=True).start()
+
+    @staticmethod
+    def _run_key(folder: str, job) -> tuple:
+        """Thư mục + cài đặt của một lượt: giống hệt lượt bị Dừng thì mới dọn và làm lại đúng chỗ cũ."""
+        return os.path.normcase(os.path.abspath(folder)), replace(job, open_after=False)
 
     def _work(self, runner, tab, todo, job, folder, encoder, infos, reuse, roots=None) -> None:
         """Luồng nền: lần lượt từng video. Không đụng giao diện — chỉ phát tín hiệu. Luôn báo all_done (kể cả lỗi lạ)
@@ -1288,7 +1302,8 @@ class CutPage(QWidget):
                     self._log(f"{name} → {n} {unit} ({fmt_secs(spent)})")
         elif err == "stop":
             folder, stem, files, total = stopped
-            self._stopped[(tab, path)] = (Path(folder), stem, [Path(f) for f in files])
+            self._stopped[(tab, path)] = (Path(folder), stem, [Path(f) for f in files],
+                                          self._run_key(self._run["folder"], self._run["job"]))
             self.status[tab][path] = "stopped"
             if tab == "reframe":  # một video một file: file dở đã xoá
                 self.status_text[tab][path] = "Đã dừng"
