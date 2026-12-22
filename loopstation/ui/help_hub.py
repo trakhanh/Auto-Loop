@@ -35,30 +35,22 @@ FIRST_STEPS = (
 )
 # "Có gì mới" của bản đang chạy — hiện ở đầu trang Tổng quan (sửa cùng lúc với APP_VERSION khi ra bản mới)
 WHATS_NEW = (
-    ("crop", "Đổi tỉ lệ hàng loạt",
-     "Kéo cả thư mục 500 video vào thẻ Đổi tỉ lệ → chọn 1:1 → bấm Đổi tỉ lệ: ra 500 bản 1:1 / 9:16 / 4:5 / 16:9, có "
-     "ảnh xem trước Nền mờ / Cắt. Thanh bên → Cắt & đổi tỉ lệ."),
-    ("queue", "Hàng đợi thành trang riêng",
-     "Thanh bên → Hàng đợi: nút Sửa mục · Đổi tên · Chạy lại · Mở thư mục hiện sẵn; đang chạy thì thấy tiến trình "
-     "và nút Dừng ngay ở chính trang này."),
-    ("film", "Trang Video gọn hơn",
-     "Cài đặt nằm dưới trình phát (Độ dài · Khung hình · Tiếng · Màu & Logo). Bấm 📌 / ★ trên dòng để ghim / chọn clip "
-     "mở đầu; thanh Dòng đã chọn luôn hiện dưới bảng."),
-    ("sliders", "Khung xuất ở một chỗ",
-     "Trang Video → thẻ Khung hình: tỉ lệ 16:9 · 9:16 · 1:1 · 4:5, cỡ 720 · 1080 · 2K · 4K và cách lấp khung có ảnh "
-     "xem trước. Trang Xuất chỉ còn dòng Khung … — Đổi."),
-    ("music", "Nhạc chạy từ clip nào: đầu trang Nhạc",
-     "Dòng ♪ Nhạc chạy từ clip … tới … · bài đầu … nằm ở đầu trang Nhạc. Trên dòng thời gian vẫn chuột phải khối clip "
-     "hoặc kéo mép dải nhạc được."),
-    ("waves", "Tên nút rõ việc hơn",
-     "Lọc tạp âm file… (thanh bên) lọc riêng từng file; Lọc tiếng gốc clip (Video → Tiếng) lọc khi xuất dự án. Tải video "
-     "có nút Chỉ tải đoạn…, Xuất hàng loạt có nút Âm lượng riêng…"),
-    ("cull", "Lọc hình",
-     "Thanh bên → Lọc hình: kéo thư mục render vào, bấm 1 / 2 giữ bản đẹp, số 1–9 loại ô ở lưới. Bản loại chỉ vào "
-     "thư mục rác, Ctrl+Z lấy lại. Mở tiếp được thư mục đang lọc dở ở ChonHinh."),
-    ("rename", "Đổi tên hàng loạt",
-     "Thanh bên → Đổi tên hàng loạt: 5_TakeA → 01_TakeA theo cảnh hoặc mỗi file một số, thấy tên mới ngay khi gõ "
-     "mẫu. Trùng tên thì thêm (2), không ghi đè; hoàn tác được cả sau khi tắt app."),
+    ("export", "Không ghi đè video đã xuất",
+     "Tới lượt mà đã có file cùng tên thì mục trong Hàng đợi tự lưu sang tên khác và báo tên mới. App cũng không cho "
+     "xuất đè lên clip hay nhạc gốc của dự án."),
+    ("folder", "Ctrl+S không ghi nhầm dự án",
+     "Mở bản lưu trước, chọn Video mới hoặc Sửa mục ở Hàng đợi rồi bấm Ctrl+S: app hỏi lưu thành file mới, dự án đang "
+     "mở trước đó giữ nguyên."),
+    ("download", "Tải video giữ file đã có",
+     "Chỉ tải đoạn, hoặc tải lại dạng MP3 / M4A, không còn đụng tới video đã tải trước. Đăng nhập trong app bấm Xong là "
+     "dùng được ngay."),
+    ("rename", "Đổi tên chắc tay hơn",
+     "Hoàn tác rồi đổi lại vẫn giữ đúng thứ tự cảnh. App bị tắt ngang lúc đang đổi thì lần mở thư mục sau trả file về "
+     "tên cũ."),
+    ("cull", "Lọc hình: ghi chú và bản render mới",
+     "Ghi chú không mất, không gắn nhầm file. Cảnh đã lọc xong mà có bản render mới thì được đưa ra lọc lại."),
+    ("scissors", "Cắt video: Dừng rồi đổi thư mục",
+     "Các đoạn đã cắt xong giữ nguyên ở thư mục cũ, lượt mới làm ở thư mục mới."),
 )
 # "Có gì mới" của bản sau (chưa phát hành, chưa hiện ở đâu) — đổi vào WHATS_NEW khi tăng APP_VERSION
 WHATS_NEW_NEXT = ()
