@@ -35,25 +35,6 @@ FIRST_STEPS = (
 )
 # "Có gì mới" của bản đang chạy — hiện ở đầu trang Tổng quan (sửa cùng lúc với APP_VERSION khi ra bản mới)
 WHATS_NEW = (
-    ("export", "Không ghi đè video đã xuất",
-     "Tới lượt mà đã có file cùng tên thì mục trong Hàng đợi tự lưu sang tên khác và báo tên mới. App cũng không cho "
-     "xuất đè lên clip hay nhạc gốc của dự án."),
-    ("folder", "Ctrl+S không ghi nhầm dự án",
-     "Mở bản lưu trước, chọn Video mới hoặc Sửa mục ở Hàng đợi rồi bấm Ctrl+S: app hỏi lưu thành file mới, dự án đang "
-     "mở trước đó giữ nguyên."),
-    ("download", "Tải video giữ file đã có",
-     "Chỉ tải đoạn, hoặc tải lại dạng MP3 / M4A, không còn đụng tới video đã tải trước. Đăng nhập trong app bấm Xong là "
-     "dùng được ngay."),
-    ("rename", "Đổi tên chắc tay hơn",
-     "Hoàn tác rồi đổi lại vẫn giữ đúng thứ tự cảnh. App bị tắt ngang lúc đang đổi thì lần mở thư mục sau trả file về "
-     "tên cũ."),
-    ("cull", "Lọc hình: ghi chú và bản render mới",
-     "Ghi chú không mất, không gắn nhầm file. Cảnh đã lọc xong mà có bản render mới thì được đưa ra lọc lại."),
-    ("scissors", "Cắt video: Dừng rồi đổi thư mục",
-     "Các đoạn đã cắt xong giữ nguyên ở thư mục cũ, lượt mới làm ở thư mục mới."),
-)
-# "Có gì mới" của bản sau (chưa phát hành, chưa hiện ở đâu) — đổi vào WHATS_NEW khi tăng APP_VERSION
-WHATS_NEW_NEXT = (
     ("zap", "Tốc độ từng clip",
      "Bôi đen dòng trong bảng clip rồi bấm Tốc độ: 0.5x đến 4x, thời lượng và khung xem trước đổi theo ngay. Giữ tiếng "
      "không đổi giọng, hoặc tắt tiếng."),
@@ -64,6 +45,8 @@ WHATS_NEW_NEXT = (
      "Trang mới: đưa cả thư mục video về cùng một chuẩn (4K AV1, H.265…) cho Web Live. Video đã đúng thì chép nguyên, làm xong app "
      "kiểm tra lại, chạy lần sau bỏ qua video đã làm. Chọn được thư mục trong ổ G: của Google Drive."),
 )
+# "Có gì mới" của bản sau (chưa phát hành, chưa hiện ở đâu) — đổi vào WHATS_NEW khi tăng APP_VERSION
+WHATS_NEW_NEXT = ()
 SHORTCUTS = (("Space", "Phát / dừng"), ("F1", "Hướng dẫn"), ("Ctrl+S", "Lưu dự án"), ("Ctrl+Z", "Hoàn tác"),
              ("Ctrl+D", "Nhân bản dòng"), ("Ctrl+F", "Tìm"))
 

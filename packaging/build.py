@@ -33,6 +33,7 @@ STAGE = BUILD / "stage"
 FFMPEG_MIN = (8, 1, 2)
 # bản dựng từ git không có số: xét theo ngày. Nhánh 9.0 tách ra ngày 26/06/2026 đã có đủ hai bản vá trên.
 FFMPEG_GIT_MIN = "2026-06-27"
+FFMPEG_NEEDS = ("libx264", "libx265", "libsvtav1", "libzimg")  # trang Chuẩn hoá video: AV1 / H.265 bằng CPU, đổi HDR
 # gói Python → nhóm giấy phép kèm theo app (thư mục con trong Giay-phep\\)
 QT_PACKAGES = ("PySide6", "PySide6_Essentials", "PySide6_Addons", "PySide6_WebEngine", "shiboken6")
 LICENSE_GROUPS = {"Qt-PySide6": "Qt / PySide6 (LGPL)", "Chromium": "Chromium (QtWebEngine)", "numpy": "numpy"}
@@ -141,6 +142,11 @@ def check_ffmpeg(src: Path) -> str:
         problem = ffmpeg_problem(tool, text)
         if problem:
             sys.exit(problem)
+        # dòng "configuration:" ghi các thư viện có trong bản dựng
+        lost = [x for x in FFMPEG_NEEDS if tool == "ffmpeg" and "configuration:" in text and f"--enable-{x}" not in text]
+        if lost:
+            sys.exit(f"Bản FFmpeg {labels[-1]} thiếu {', '.join(lost)} nên không kèm được. Dùng bản full (ffmpeg-…-full_build) "
+                     "của gyan.dev rồi đặt biến FFMPEG_DIR trỏ tới thư mục bin của nó.")
     return labels[0]
 
 

@@ -6,7 +6,7 @@
 
 **Ghép và loop clip + nhạc thành video YouTube dài hàng giờ — tải video từ YouTube, TikTok, Douyin, Bilibili…, chia đoạn, xuất ảnh — xem trước ngay trong app, xuất nhanh bằng card đồ hoạ.**
 
-<sub>By Khánh Trà · Ứng dụng Windows · Giao diện tiếng Việt · Bản mới nhất: <b>2.1.1</b></sub>
+<sub>By Khánh Trà · Ứng dụng Windows · Giao diện tiếng Việt · Bản mới nhất: <b>2.2.0</b></sub>
 
 <br>
 
@@ -35,6 +35,8 @@
 
 ## Có gì mới ở 2.0
 
+> **2.2.0** · <b>Chuẩn hoá video</b> trước khi phát live: đưa cả thư mục video về cùng một chuẩn (4K AV1, H.265…), video đã đúng thì chép nguyên, xong app kiểm tra lại; chọn được thư mục trong ổ G: của Google Drive. <b>Đổi tốc độ</b> 0.5x–4x: từng clip trong Ghép video, hoặc hàng loạt cả thư mục ở Cắt & đổi tỉ lệ.
+>
 > **2.1.1** · Bản sửa lỗi, <b>giữ an toàn file của bạn</b>: hàng đợi không ghi đè video đã xuất (tự lưu tên khác và báo), không cho xuất đè clip / nhạc gốc, Ctrl+S không ghi nhầm dự án đang mở. Tải video: tải đoạn hoặc MP3 / M4A không đụng video đã tải, đăng nhập trong app dùng được ngay. Đổi tên và Lọc hình: giữ đúng thứ tự cảnh, không mất ghi chú, hoàn tác chắc hơn. Clip máy quay DV / HDV không còn bị bóp ngang.
 >
 > **2.1.0** · <b>Lọc hình</b> (giữ bản đẹp, loại bản xấu theo cảnh — như ChonHinh, phím in trên nút) và <b>Đổi tên hàng loạt</b> (thấy tên mới ngay khi gõ, không ghi đè, hoàn tác được) trong thanh bên → Công cụ nhanh. <b>Đổi tỉ lệ hàng loạt</b>: kéo 500 video vào là ra 500 bản 1:1 / 9:16 / 4:5. Giao diện gọn lại: Hàng đợi thành trang riêng, cài đặt Video nằm dưới trình phát, khung xuất gộp ở thẻ Khung hình.

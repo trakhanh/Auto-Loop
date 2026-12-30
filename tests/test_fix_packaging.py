@@ -93,6 +93,18 @@ def test_check_ffmpeg_stops_when_either_tool_is_old_or_unreadable(tmp_path, monk
     assert bad in str(e.value)
 
 
+def test_check_ffmpeg_stops_without_the_av1_encoder(tmp_path, monkeypatch):
+    """Bản "essentials" đủ mới nhưng không có libsvtav1: trang Chuẩn hoá video không nén được AV1 bằng CPU."""
+    line = "configuration: --enable-gpl --enable-libx264 --enable-libx265 --enable-libzimg"
+    text = {"ffmpeg": out("8.1.2-essentials_build-www.gyan.dev", "ffmpeg") + "\n" + line, "ffprobe": out("8.1.2", "ffprobe")}
+    monkeypatch.setattr(build, "version_output", lambda exe: text[exe.stem])
+    with pytest.raises(SystemExit) as e:
+        build.check_ffmpeg(ffmpeg_folder(tmp_path))
+    assert "libsvtav1" in str(e.value) and "full" in str(e.value)
+    text["ffmpeg"] += " --enable-libsvtav1"
+    assert build.check_ffmpeg(tmp_path / "ff" / "bin") == "8.1.2-essentials_build-www.gyan.dev"
+
+
 def test_version_output_of_a_broken_file_is_empty(tmp_path):
     (tmp_path / "ffmpeg.exe").write_bytes(b"hong")
     assert build.version_output(tmp_path / "ffmpeg.exe") == ""
