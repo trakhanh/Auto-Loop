@@ -50,6 +50,7 @@ class Schedule:
     width: int
     height: int
     is_image: dict[int, bool] = field(default_factory=dict)
+    speeds: dict[int, float] = field(default_factory=dict)  # tốc độ từng clip (không có = 1)
     token: str = ""  # dấu của mọi thứ ảnh hưởng tới hình (file, cắt, khung, màu & logo, cỡ, fps) — khoá bộ nhớ đệm
 
     def cache_key(self, seg: planner.Segment):
@@ -97,13 +98,13 @@ def make_schedule(project, tl, max_h: int = 360) -> Schedule | None:
         except OSError:
             ids.append(f"{k}:{paths[k]}")
     token = "|".join([*ids, repr(sorted(tl.offsets.items())), f"{w}x{h}", vs.fit, f"{vs.fade_out:.3f}", str(tl.fps),
-                      look.key() if look is not None else "", str(vs.look_bookends)])
+                      look.key() if look is not None else "", str(vs.look_bookends), repr(sorted(tl.speeds.items()))])
     return Schedule(segs=segs, starts=starts, total_frames=pos, fps=tl.fps, paths=paths, offsets=dict(tl.offsets),
                     fit=vs.fit, fade_out=vs.fade_out, look=look, look_bookends=vs.look_bookends,
                     width=w, height=h,
                     is_image={k: inf.is_image or inf.path.lower().endswith(tuple(IMAGE_EXTS))
                               for k, inf in tl.clip_infos.items()},
-                    token=token)
+                    speeds=dict(tl.speeds), token=token)
 
 
 def segment_args(sch: Schedule, idx: int, skip: int) -> list[str]:
@@ -119,14 +120,14 @@ def segment_args(sch: Schedule, idx: int, skip: int) -> list[str]:
     if seg.kind == "body" and not sch.is_image.get(seg.clip):
         seek_a = seg.start + off_a + skip  # tua thẳng tới chỗ cần ở đầu vào: không giải mã lại từ đầu clip dài
         if seek_a:
-            inputs += ["-ss", f"{float(Fraction(seek_a) / fps):.6f}"]
+            inputs += ["-ss", f"{float(Fraction(seek_a) / fps) * sch.speeds.get(seg.clip, 1.0):.6f}"]
     # luôn giải mã CPU: khối xem trước ngắn, tua liên tục — khởi động card (CUDA / D3D11) mỗi khối chỉ chậm thêm,
     # và card không đọc được clip nào thì bản xem trước hỏng
     inputs += video_build._input(sch.paths[seg.clip], fps, hw=False)
     if seg.kind == "xfade":
         inputs += video_build._input(sch.paths[seg.clip_b], fps, hw=False)
     graph = video_build.segment_graph(seg, sch.paths, fps, sch.width, sch.height, sch.fit, "rgb24", fade,
-                                      off_a, off_b, look, side, skip=skip, seek_a=seek_a)
+                                      off_a, off_b, look, side, skip=skip, seek_a=seek_a, speeds=sch.speeds)
     return ["-v", "error", "-nostdin", *inputs, "-filter_complex", graph, "-map", "[v]",
             "-frames:v", str(seg.frames - skip), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
 

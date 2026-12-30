@@ -186,7 +186,7 @@ vào số bước để chuyển nhanh).</p>
     ("Xuất hàng loạt", "làm nhiều video cùng kiểu một lần: mỗi thư mục con thành một video."),
     ("Mở dự án đã lưu", "tiếp tục một dự án .lsproj làm trước đó.")]) + """
 <p>Bên dưới còn các ô công cụ: <b>Tải video</b>, <b>Đổi tỉ lệ hàng loạt</b> (nhiều video → mỗi video một bản 1:1 / 9:16
-/ 4:5), <b>Chia video thành đoạn</b>, <b>Xuất ảnh từ video</b>, <b>Lọc tạp âm file</b>, và hai ô cho file render theo cảnh:
+/ 4:5), <b>Đổi tốc độ hàng loạt</b> (mỗi video một bản nhanh / chậm hơn), <b>Chia video thành đoạn</b>, <b>Xuất ảnh từ video</b>, <b>Lọc tạp âm file</b>, và hai ô cho file render theo cảnh:
 <b>Lọc hình</b> (giữ bản đẹp, loại bản xấu — xem <a href='topic:lochinh'>Lọc hình</a>) · <b>Đổi tên hàng loạt</b> (đánh số
 lại — xem <a href='topic:doiten'>Đổi tên hàng loạt</a>).</p>""" + box(
     "tip", "Trước khi xuất, bấm Phát ở <b>Trình phát</b> bên phải để xem thử cả video ngay trong app; kéo vạch "
@@ -241,6 +241,7 @@ topic("tungu", "Bắt đầu", "help", "Từ ngữ trong app", hero(
     ('Nối loop', 'hoà hình giữa các lần lặp của <b>cùng một clip</b> — che chỗ nối bị giật.'),
     ('Sang clip', 'hoà hình khi chuyển sang <b>clip kế tiếp</b>.'),
     ('Đoạn lấy', 'chỉ dùng phần giữa của clip (bỏ vài giây đầu / cuối); <b>Lấy toàn bộ</b> = dùng nguyên clip.'),
+    ('Tốc độ', 'clip phát nhanh hay chậm: 2x = nhanh gấp đôi (thời lượng còn một nửa), 0.5x = chậm một nửa.'),
     ('Chế độ độ dài · Dài bao lâu', 'video dài theo số lần phát (Thủ công), đúng số giờ đặt ở ô <b>Dài bao lâu</b> (Thời lượng mục tiêu), hoặc bằng một lượt playlist (Theo độ dài nhạc).'),
     ('Trình phát', 'khung xem bên phải: phát thử đúng như bản xuất. <b>Space</b> = Phát / Dừng ở mọi chỗ (trừ lúc gõ chữ).'),
     ('Bảng trộn âm', 'chỉnh to / nhỏ <b>Nhạc</b>, <b>Tiếng gốc clip</b>, từng lớp <b>Tiếng nền</b> — dùng chung mọi kiểu.'),
@@ -263,7 +264,7 @@ topic("video", "Làm video", "film", "Trang Video: clip & số lần loop", hero
     (("Mở trang Video", "app:video"),)) + img("video", "Trang Video với dự án mẫu “Loop 70 lần”.") + legend([
     ("Thêm clip", "<b>Thêm file</b> / <b>Thư mục</b>, hoặc <b>kéo thả</b> video, ảnh, cả thư mục vào bảng (tick <i>Cả thư mục con</i> để lấy cả thư mục bên trong). File mới vào bảng <b>chưa được chọn</b>: tick dòng cần dùng, hoặc ô <b>Chọn tất cả</b> đầu hàng công cụ (bấm lần nữa để bỏ chọn tất cả). "
                   "Nút <b>⋯</b> cạnh ô tìm: <b>Sắp xếp A–Z</b> (clip2 trước clip10), <b>Xáo ngẫu nhiên thứ tự</b>, <b>Bật / tắt nhanh</b> (bật / tắt / đảo ngược tất cả), <b>Xoá tất cả</b> (có hỏi lại). Ô tìm tên file (Ctrl+F) — gõ không dấu cũng được."),
-    ("Bảng clip", "mỗi dòng một clip, kéo lên / xuống để đổi thứ tự. <b>Bấm đúp ô</b> để sửa: Số lần phát, Đoạn lấy, Nối loop, Sang clip. "
+    ("Bảng clip", "mỗi dòng một clip, kéo lên / xuống để đổi thứ tự. <b>Bấm đúp ô</b> để sửa: Số lần phát, Đoạn lấy, Tốc độ, Nối loop, Sang clip. "
                   "Ngay sau tên clip có hai biểu tượng bấm được: <b>📌</b> ghim clip đúng chỗ khi trộn ngẫu nhiên · <b>★</b> clip mở đầu "
                   "(mỗi bản trộn mở đầu bằng một clip). Tắt thì mờ, bật thì sáng màu; bấm lần nữa để tắt, Ctrl+Z để quay lại."),
     ("Xếp clip ▾", "tự xếp bảng: <b>Xen kẽ clip nền</b> (<i>nền ×70 → cảnh 2 → nền ×70 → cảnh 3 …</i> theo tên file), "
@@ -273,7 +274,7 @@ topic("video", "Làm video", "film", "Trang Video: clip & số lần loop", hero
                         "Nút bên phải: <b>Xem thứ tự</b> (thứ tự sẽ xuất từng lượt, <i>Dùng thứ tự này</i>, <i>Đổi mẫu…</i>) · "
                         "<b>Trộn lại</b> (khi trộn ngẫu nhiên) · <b>Thêm vào hàng đợi</b>."),
     ("Dòng đã chọn", "thanh luôn hiện dưới bảng: bôi đen một hay nhiều dòng rồi chỉnh một lượt. "
-                     "<b>Số lần phát</b> [70] (nút ▾ cạnh ô: ×1, ×10, ×70, 10p, 1h) → <b>Áp dụng</b> · <b>Chọn đoạn…</b> · "
+                     "<b>Số lần phát</b> [70] (nút ▾ cạnh ô: ×1, ×10, ×70, 10p, 1h) → <b>Áp dụng</b> · <b>Tốc độ</b> (0.5x–4x, giữ hoặc tắt tiếng gốc) · <b>Chọn đoạn…</b> · "
                      "<b>Nhân bản</b> · nút hoàn tác. Hàng <b>Cắt đoạn</b>: Bỏ đầu / Bỏ cuối → <b>Áp dụng cắt</b> · <b>Lấy toàn bộ</b>. "
                      "Hàng <b>Nối loop</b> / <b>Sang clip</b> → <b>Áp dụng nối</b> · <b>Bỏ nối</b> · <b>Xem thử nối</b>"
                      " (đang để tự giãn thì có thêm <b>Tự giãn: Bật / Bỏ</b>). Chưa bôi đen dòng nào thì các nút mờ."),
@@ -453,8 +454,8 @@ bằng số clip mở đầu, bản 1 mở đầu A, bản 2 mở đầu B…, p
 </ul>""" + box("tip", "Thanh trên cùng luôn hiện <b>Tổng</b> thời lượng. Chip vàng là có lưu ý — rê chuột lên để đọc.") + box(
     "warn", "Video / file nhạc dài tối đa <b>48 giờ</b>, mỗi clip phát tối đa <b>99.999 lần</b>. Gõ quá mức thì app tự đưa về mức tối đa."))
 
-topic("catdoan", "Làm video", "scissors", "Cắt đoạn, crossfade, Intro / Outro", hero(
-    "Cắt đoạn, crossfade, Intro / Outro", "Làm chỗ nối mượt, bỏ phần thừa đầu / cuối clip, thêm đoạn mở đầu / kết thúc cố định.",
+topic("catdoan", "Làm video", "scissors", "Cắt đoạn, tốc độ, crossfade, Intro / Outro", hero(
+    "Cắt đoạn, tốc độ, crossfade, Intro / Outro", "Làm chỗ nối mượt, bỏ phần thừa đầu / cuối clip, thêm đoạn mở đầu / kết thúc cố định.",
     (("Mở trang Video", "app:video"),)) + """
 <h2>Đoạn lấy — chỉ dùng phần giữa clip</h2>""" + flow_blocks([("bỏ 2s đầu", GREY), ("dùng 2s → 8s", "@c:accent@"), ("bỏ 2s cuối", GREY)]) + """
 <p>Bấm đúp ô <b>Đoạn lấy</b>: hộp thoại có trình phát tự lặp đúng đoạn đã chọn. Kéo 2 tay nắm, hoặc phát tới chỗ muốn cắt
@@ -468,6 +469,19 @@ rồi bấm <i>Đặt điểm đầu tại đây</i> / <i>Đặt điểm cuối 
 (đen = giống, sáng = khác). Kèm điểm <b>Giống nhau %</b>: từ 95% trở lên là nối gần như không thấy; thấp hơn thì chỉnh điểm
 đầu / cuối hoặc đặt <b>Nối loop</b> 0.5–1 giây.</li>
 <li>Đang chọn nhiều dòng: tick <b>Áp dụng cho cả N clip đang chọn</b>. Hoặc bôi đen các dòng → thanh <i>Dòng đã chọn</i>, hàng <b>Cắt đoạn</b> → <b>Áp dụng cắt</b>.</li>
+</ul>
+<h2>Tốc độ — phát nhanh / chậm</h2>
+<p>Bôi đen một hay nhiều dòng → nút <b>Tốc độ</b> ở thanh <i>Dòng đã chọn</i> → chọn mức. Muốn cả bảng thì bấm
+<span class="k">Ctrl+A</span> trước. Cần số lẻ (ví dụ 1.35x) thì chọn <b>Tốc độ khác…</b>
+trong danh sách đó, hoặc bấm đúp ô <b>Tốc độ</b> và gõ, từ 0.5 đến 4. Bảng hẹp thì cột Tốc độ tự ẩn.</p>
+<ul>
+<li>Thời lượng, trình phát và dòng thời gian đổi theo ngay. Dòng đã đổi ghi <i>2x</i> màu cam dưới tên clip.</li>
+<li><b>Giữ tiếng gốc (không đổi giọng)</b> bật sẵn: tiếng nhanh / chậm theo hình nhưng giọng không the thé hay trầm đi.
+Bỏ tick thì clip đã đổi tốc độ im tiếng gốc. <b>Nhạc nền không bị nhanh / chậm theo.</b></li>
+<li>Dưới 1x: clip không đủ khung hình nên app phải lặp lại khung, chuyển động có thể <b>hơi giật</b>. Clip quay 60 khung/giây
+trở lên thì mượt hơn.</li>
+<li>File gốc giữ nguyên. Ảnh tĩnh không có tốc độ. Muốn ra file riêng cho từng video: xem
+<a href='topic:doitocdo'>Đổi tốc độ hàng loạt</a>.</li>
 </ul>
 <h2>Crossfade (hoà hình)</h2>""" + examples([
     ("Nối loop", "hoà hình giữa các lần loop của <b>chính clip đó</b> (che chỗ nối bị giật)"),
@@ -814,7 +828,7 @@ topic("doitile", "Công cụ", "crop", "Đổi tỉ lệ hàng loạt (500 video
                       "đã xong, nút ghi số video còn lại (ví dụ <b>Đổi tỉ lệ 180 video</b>) — bấm để làm tiếp, video "
                       "đang dở làm lại từ đầu.")]) + img("reframe", "Thẻ Đổi tỉ lệ với vài video ngang, "
                                                                            "khung ra 1:1 · 1080.") + legend([
-    ("Thẻ trên cùng", "<b>Chia đoạn</b> · <b>Đổi tỉ lệ</b> · <b>Xuất ảnh</b> — ba thẻ dùng chung một danh sách video."),
+    ("Thẻ trên cùng", "<b>Chia đoạn</b> · <b>Đổi tỉ lệ</b> · <b>Đổi tốc độ</b> · <b>Xuất ảnh</b> — bốn thẻ dùng chung một danh sách video."),
     ("Danh sách video", "<b>Thêm video</b> / <b>Thêm thư mục</b> / kéo thả; ô <b>Cả thư mục con</b> lấy cả video trong thư "
                         "mục bên trong. Bôi đen một dòng là ảnh xem trước đổi theo video đó. Xong thì dòng ghi "
                         "<i>✓ 1080×1080</i>, hoặc <i>✓ Chép nguyên (đã đúng 1:1)</i>."),
@@ -843,12 +857,35 @@ topic("doitile", "Công cụ", "crop", "Đổi tỉ lệ hàng loạt (500 video
           "<b>1:1</b> → cỡ <b>1080</b> → bấm ô <b>Nền mờ</b> → bấm <b>Đổi tỉ lệ 500 video</b>. Để máy chạy, xong mở thư mục "
           "Lưu vào là có 500 file <i>… 1x1.mp4</i>."))
 
+topic("doitocdo", "Công cụ", "zap", "Đổi tốc độ hàng loạt", hero(
+    "Đổi tốc độ hàng loạt", "Kéo cả thư mục video vào, mỗi video ra một bản nhanh hoặc chậm hơn, từ 0.5x đến 4x. File gốc giữ "
+                            "nguyên. Thanh bên → Cắt & đổi tỉ lệ → thẻ Đổi tốc độ.",
+    (("Mở thẻ Đổi tốc độ", "app:speed"),)) + steps([
+    ("Kéo video vào", "kéo file hoặc cả thư mục vào danh sách. Tick <b>Cả thư mục con</b> nếu video nằm trong các thư mục "
+                      "bên trong. Danh sách dùng chung với thẻ Chia đoạn, Đổi tỉ lệ, Xuất ảnh."),
+    ("Chọn tốc độ", "0.5x · 0.75x · 1.25x · 1.5x · 2x · 3x · 4x, hoặc <b>Khác…</b> để gõ số. Dòng nhỏ bên dưới ghi thời lượng "
+                    "mới, ví dụ <i>a.mp4 1:00 → 0:30</i>."),
+    ("Bấm Đổi tốc độ", "nút ghi số video, ví dụ <b>Đổi tốc độ 500 video</b>. <b>Dừng</b> giữ các file đã xong; bấm lại để làm "
+                       "tiếp, video đang dở làm lại từ đầu.")]) + legend([
+    ("Tiếng", "<b>Giữ tiếng gốc (không đổi giọng)</b> bật sẵn: tiếng nhanh / chậm theo hình, giọng không the thé hay trầm đi. "
+              "Bỏ tick thì file ra không có tiếng."),
+    ("Phát chậm", "dưới 1x phải lặp lại khung hình nên chuyển động có thể hơi giật. Video quay 60 khung/giây trở lên thì mượt hơn."),
+    ("Lưu vào", "mặc định <code>Videos\\KT Loop Station\\Đổi tốc độ</code>, bấm <b>Đổi</b> để chọn chỗ khác.")]) + """
+<h2>File ra tên gì?</h2>""" + examples([
+    ("a.mp4 → a 2x.mp4", "tên gốc + tốc độ, cùng cỡ khung và số khung hình/giây với video gốc"),
+    ("a 2x (2).mp4", "đã có file cùng tên thì thêm (2), (3)… — <b>không bao giờ ghi đè</b>"),
+    ("D:\\Clip\\con\\a.mp4", "thêm thư mục <b>D:\\Clip</b> có tick Cả thư mục con → ra <code>Lưu vào\\Clip\\con\\a 2x.mp4</code>")],
+    ("Ví dụ", "Ra thế nào")) + box(
+    "tip", "Chỉ cần nhanh / chậm vài clip trong một video dài thì không phải tạo file mới: đổi ngay ở bảng clip, xem "
+           "<a href='topic:catdoan'>Cắt đoạn, tốc độ, crossfade</a>."))
+
 topic("catvideo", "Công cụ", "scissors", "Cắt & đổi tỉ lệ: chia đoạn, xuất ảnh", hero(
-    "Cắt & đổi tỉ lệ", "Chia video dài thành nhiều đoạn ngắn để up hàng loạt (TikTok, Shorts, Reels…), đổi tỉ lệ cả loạt "
-                       "video, hoặc lấy ảnh từ video. Thanh bên → Cắt & đổi tỉ lệ.",
+    "Cắt & đổi tỉ lệ", "Chia video dài thành nhiều đoạn ngắn để up hàng loạt (TikTok, Shorts, Reels…), đổi tỉ lệ hay tốc độ cả "
+                       "loạt video, hoặc lấy ảnh từ video. Thanh bên → Cắt & đổi tỉ lệ.",
     (("Mở trang Cắt & đổi tỉ lệ", "app:cut"),)) + """
-<p>Trang có ba thẻ trên cùng, dùng chung một danh sách video: <b>Chia đoạn</b> · <b>Đổi tỉ lệ</b> (xem chủ đề
-<a href='topic:doitile'>Đổi tỉ lệ hàng loạt</a>) · <b>Xuất ảnh</b>.</p>""" + steps([
+<p>Trang có bốn thẻ trên cùng, dùng chung một danh sách video: <b>Chia đoạn</b> · <b>Đổi tỉ lệ</b> (xem
+<a href='topic:doitile'>Đổi tỉ lệ hàng loạt</a>) · <b>Đổi tốc độ</b> (xem <a href='topic:doitocdo'>Đổi tốc độ hàng loạt</a>)
+· <b>Xuất ảnh</b>.</p>""" + steps([
     ("Thêm video", "kéo thả file hoặc cả thư mục vào danh sách (hoặc bấm <b>Thêm video</b> / <b>Thêm thư mục</b>, tick "
                    "<b>Cả thư mục con</b> để lấy cả thư mục bên trong). Một hay nhiều video đều được — app chạy lần lượt."),
     ("Chọn cách làm", "thẻ <b>Chia đoạn</b>: chia N phần · mỗi đoạn dài cố định · dài ngẫu nhiên A–B · theo mốc · "

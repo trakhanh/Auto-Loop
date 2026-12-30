@@ -155,5 +155,5 @@ def test_preview_never_uses_card_decode(monkeypatch):
     monkeypatch.setattr(video_build, "segment_graph", lambda *a, **k: "[0:v]null[v]")
     seg = SimpleNamespace(kind="body", clip=0, clip_b=None, start=0, frames=10, fade=False)
     sch = SimpleNamespace(segs=[seg], fps=Fraction(30), look=None, look_bookends=False, fade_out=0.0, offsets={},
-                          is_image={}, paths={0: "a.mp4"}, width=640, height=360, fit="fill")
+                          speeds={}, is_image={}, paths={0: "a.mp4"}, width=640, height=360, fit="fill")
     assert "-hwaccel" not in preview_engine.segment_args(sch, 0, 0)

@@ -105,7 +105,7 @@ def add_ready(page, *paths):
 # ---------- Task 4: giao diện, cài đặt, Dự kiến ----------
 def test_tabs_switch_and_remember(page, settings):
     page.set_tab("frames")
-    assert page.tabs.currentData() == "frames" and page.side_stack.currentIndex() == 2
+    assert page.tabs.currentData() == "frames" and page.side_stack.currentIndex() == 3
     assert "ảnh" in page.start_btn.text().lower()
     page.set_tab("split")
     assert "chia" in page.start_btn.text().lower()
@@ -394,8 +394,8 @@ def test_card_decode_setting_default_on(settings):
 
 
 # ---------- thẻ Đổi tỉ lệ, "Cả thư mục con" ----------
-def test_three_tabs(page):
-    assert [page.tabs.itemData(i) for i in range(3)] == ["split", "reframe", "frames"]
+def test_tabs(page):
+    assert [page.tabs.itemData(i) for i in range(4)] == ["split", "reframe", "speed", "frames"]
     page.set_tab("reframe")
     assert page.tab() == "reframe" and page.side_stack.currentIndex() == 1
     assert page.tabs.button(1).toolTip() == "Mỗi video ra đúng một bản ở tỉ lệ mới"
@@ -613,3 +613,67 @@ def test_file_names_escaped_in_rich_labels(page, tmp_path, env):
     assert "x&lt;y.mp4" in page.reframe_hint.text()  # dòng cỡ ra là chữ thường, không phải HTML
     from PySide6.QtCore import Qt
     assert page.reframe_hint.textFormat() == Qt.TextFormat.PlainText
+
+
+# ---------- thẻ Đổi tốc độ ----------
+def test_speed_tab_defaults(page, env):
+    page.recursive_chk.setChecked(True)
+    add_ready(page, env)
+    page.set_tab("speed")
+    assert page.side_stack.currentIndex() == 2
+    assert page.speed_box.currentData() == 2.0 and page.speed_keep_chk.isChecked()
+    assert page.speed_spin.isHidden()  # chỉ hiện khi chọn "Khác"
+    assert page.start_btn.text() == "Đổi tốc độ 3 video" and page.start_btn.isEnabled()
+    assert page.speed_hint.text() == "lua.mp4 0:04 → 0:02"  # video đầu danh sách
+
+
+def test_speed_custom_value_and_original(page, env):
+    add_ready(page, env / "mua.mp4")
+    page.set_tab("speed")
+    page.speed_box.setCurrentIndex(page.speed_box.findData(0.0))  # "Khác"
+    assert not page.speed_spin.isHidden()
+    page.speed_spin.setValue(1.35)
+    assert page.speed.speed == 1.35 and page.start_btn.isEnabled()
+    page.speed_spin.setValue(1.0)
+    assert not page.start_btn.isEnabled() and "1x" in page.start_btn.toolTip()  # tốc độ gốc: không có gì để làm
+
+
+def test_speed_slow_warns_about_missing_frames(page, env):
+    add_ready(page, env / "mua.mp4")
+    page.set_tab("speed")
+    page.speed_box.setCurrentIndex(page.speed_box.findData(0.5))
+    assert "giật" in page.speed_warn.text() and not page.speed_warn.isHidden()
+    page.speed_box.setCurrentIndex(page.speed_box.findData(3.0))
+    assert page.speed_warn.isHidden()
+
+
+def test_speed_settings_persist(settings):
+    from loopstation.ui.cut_page import CutPage
+    a = CutPage(settings)
+    a.set_tab("speed")
+    a.speed_box.setCurrentIndex(a.speed_box.findData(0.0))
+    a.speed_spin.setValue(1.35)
+    a.speed_keep_chk.setChecked(False)
+    a.save()
+    b = CutPage(settings)
+    assert b.tab() == "speed" and (b.speed.speed, b.speed.mute) == (1.35, True)
+    assert b.speed_box.currentData() == 0.0 and b.speed_spin.value() == 1.35 and not b.speed_keep_chk.isChecked()
+    settings.setValue("cut/speed/speed", "hỏng")
+    c = CutPage(settings)
+    assert c.speed.speed == 2.0
+    dispose(a, b, c)
+
+
+def test_run_speed_end_to_end(page, env, settings, tmp_path):
+    from loopstation.core import probe
+    settings.setValue("cut/speed_folder", str(tmp_path / "td"))
+    page.recursive_chk.setChecked(True)
+    add_ready(page, env)
+    page.set_tab("speed")
+    page.start()
+    assert page.is_busy()
+    assert wait(lambda: not page.is_busy(), 120)
+    assert [page.tree.topLevelItem(i).text(3) for i in range(3)].count("✓ 2x") == 3
+    out = tmp_path / "td" / env.name
+    assert (out / "con" / "doc 2x.mp4").is_file() and abs(probe.probe(str(out / "mua 2x.mp4")).duration - 3) < 0.2
+    assert "Xong: đổi tốc độ 3 video" in page.log.toPlainText() and page.start_btn.text() == "Chạy lại"

@@ -179,3 +179,20 @@ def test_shutdown_waits_for_cutting(win, monkeypatch):
     monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: ran.append(a))
     win._shutdown_countdown(1, 0)
     assert not ran and getattr(win, "_shutdown_waiting", False)
+
+
+def test_speed_home_card(win):
+    """Thẻ trang chủ "Đổi tốc độ hàng loạt" mở đúng thẻ, chữ MỚI tắt sau lần mở đầu; nút trong Hướng dẫn cũng vậy."""
+    import loopstation.ui.main_window as mw
+    win.settings.setValue("new/speed_seen", "")
+    win.home.cards["speed"].new_tag.setVisible(True)
+    win._home_choice("speed")
+    pump()
+    assert win.stack.currentIndex() == mw.CUT_PAGE and win.cut_page.tab() == "speed"
+    assert win.settings.value("new/speed_seen") == "1" and win.home.cards["speed"].new_tag.isHidden()
+    win.cut_page.set_tab("split")
+    win.go_to(0)
+    win._help_action("speed")
+    assert win.stack.currentIndex() == mw.CUT_PAGE and win.cut_page.tab() == "speed"
+    win.cut_page.set_tab("split")
+    win.go_to(0)

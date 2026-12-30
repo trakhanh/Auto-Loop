@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from ..core import ffmpeg_tools as ft
 from ..core import probe
+from ..core import speed as speed_mod
 from . import icons, theme
 
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v", ".mpg", ".mpeg", ".ts", ".mts",
@@ -351,6 +352,28 @@ class XfadeDelegate(QStyledItemDelegate):
     def setModelData(self, editor, model, index):  # noqa: N802
         editor.interpretText()
         model.setData(index, xf_text(editor.value()))
+
+
+class SpeedDelegate(QStyledItemDelegate):
+    """Ô Tốc độ của clip: 0.5x–4x, gõ số bất kỳ trong khoảng. Ảnh tĩnh ('—') không sửa."""
+
+    def createEditor(self, parent, option, index):  # noqa: N802
+        if speed_mod.parse(str(index.data() or "")) is None:
+            return None
+        sb = QDoubleSpinBox(parent)
+        sb.setRange(speed_mod.MIN, speed_mod.MAX)
+        sb.setSingleStep(0.25)
+        sb.setDecimals(2)
+        sb.setSuffix("x")
+        return sb
+
+    def setEditorData(self, editor, index):  # noqa: N802
+        editor.setValue(speed_mod.parse(str(index.data())) or 1.0)
+        select_all_soon(editor)
+
+    def setModelData(self, editor, model, index):  # noqa: N802
+        editor.interpretText()
+        model.setData(index, speed_mod.label(speed_mod.clamp(editor.value())))
 
 
 # Ô gõ số lần phát / thời lượng: chỉ chặn ký tự lạ (chữ, số, khoảng trắng, : . , - ' "). Hiểu đúng hay không

@@ -1,5 +1,6 @@
 """Trang "Cắt & đổi tỉ lệ": thẻ Chia đoạn (cắt video dài thành nhiều đoạn ngắn để up hàng loạt), thẻ Đổi tỉ lệ
-(nhiều video → mỗi video một bản 1:1 / 9:16 / 4:5 / 16:9) + thẻ Xuất ảnh. Ba thẻ dùng chung một danh sách video.
+(nhiều video → mỗi video một bản 1:1 / 9:16 / 4:5 / 16:9), thẻ Đổi tốc độ (mỗi video một bản nhanh / chậm) + thẻ
+Xuất ảnh. Bốn thẻ dùng chung một danh sách video.
 
 Xem docs/superpowers/specs/2026-11-20-chia-video-xuat-khung-design.md và
 docs/superpowers/specs/2026-12-01-lam-lai-trai-nghiem-doi-ti-le-design.md. Lõi ở core/cutter.py. File ra chỉ nằm trong
@@ -24,19 +25,26 @@ from PySide6.QtWidgets import (
 )
 
 from ..core import cutter, ffmpeg_tools, hwdec, probe
-from ..core.cutter import FrameSettings, ReframeSettings, SplitSettings
+from ..core import speed as speed_mod
+from ..core.cutter import FrameSettings, ReframeSettings, SpeedSettings, SplitSettings
 from . import icons, theme
 from . import widgets as w
 from .aspect_hint import AspectTiles, differs
 from .download_page import PROG_ROLE, ProgressDelegate, Segmented, default_folder
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
-TABS = (("split", "Chia đoạn"), ("reframe", "Đổi tỉ lệ"), ("frames", "Xuất ảnh"))
+TABS = (("split", "Chia đoạn"), ("reframe", "Đổi tỉ lệ"), ("speed", "Đổi tốc độ"), ("frames", "Xuất ảnh"))
 TAB_TIPS = {"split": "Cắt video dài thành nhiều đoạn ngắn", "reframe": "Mỗi video ra đúng một bản ở tỉ lệ mới",
-            "frames": "Lấy ảnh từ video"}
+            "speed": "Mỗi video ra đúng một bản phát nhanh hoặc chậm hơn", "frames": "Lấy ảnh từ video"}
+WHOLE_TABS = ("reframe", "speed")  # một video vào → một file ra (không chia thành nhiều file)
 # thẻ → (khoá QSettings thư mục lưu, thư mục con mặc định trong <Videos>\KT Loop Station)
 FOLDER_KEYS = {"split": ("cut/folder", "Chia video"), "reframe": ("cut/reframe_folder", "Đổi tỉ lệ"),
-               "frames": ("cut/frames_folder", "Xuất ảnh")}
+               "speed": ("cut/speed_folder", "Đổi tốc độ"), "frames": ("cut/frames_folder", "Xuất ảnh")}
+VERBS = {"split": "Chia", "reframe": "Đổi tỉ lệ", "speed": "Đổi tốc độ", "frames": "Xuất ảnh"}
+SPEED_OTHER = 0.0  # nút "Khác…": gõ số ở ô bên dưới
+SPEED_LABELS = tuple((v, speed_mod.label(v)) for v in speed_mod.STEPS if v != 1.0) + ((SPEED_OTHER, "Khác…"),)
+SPEED_TIPS = {0.5: "Chậm một nửa: video 1 phút thành 2 phút", 2.0: "Nhanh gấp đôi: video 1 phút còn 30 giây",
+              4.0: "Nhanh gấp 4: video 1 phút còn 15 giây", SPEED_OTHER: "Gõ số bất kỳ từ 0.5 đến 4"}
 SPLIT_LABELS = {
     "parts": ("Chia thành số phần", "Chia đều video thành N đoạn bằng nhau"),
     "fixed": ("Mỗi đoạn dài", "Mỗi đoạn dài đúng bấy nhiêu; đoạn cuối dư ngắn hơn vẫn giữ (bỏ nếu dưới 1 giây)"),
@@ -169,6 +177,8 @@ class CutPage(QWidget):
             self.reframe.aspect = "1:1"
         if self.reframe.size not in cutter.REFRAME_SIZES:
             self.reframe.size = "1080"
+        self.speed = _load(settings, "cut/speed", SpeedSettings())
+        self.speed.speed = speed_mod.clamp(self.speed.speed)
         self.infos: dict[str, probe.MediaInfo] = {}
         self.roots: dict[str, str | None] = {}  # video → thư mục đã thêm chứa nó (None = thêm file lẻ)
         self._items: dict[str, QTreeWidgetItem] = {}  # video → dòng (tra nhanh khi danh sách 500 dòng)
@@ -210,7 +220,7 @@ class CutPage(QWidget):
         lay = QVBoxLayout(self)
         theme.page_layout(lay)
         self.tabs = Segmented(TABS, "split", TAB_TIPS)
-        self.tabs.setMaximumWidth(theme.px(480))
+        self.tabs.setMaximumWidth(theme.px(620))
         self.tabs.currentIndexChanged.connect(lambda _i: self.set_tab(self.tabs.currentData()))
         lay.addWidget(self.tabs)
 
@@ -279,6 +289,7 @@ class CutPage(QWidget):
         self.side_stack = QStackedWidget()
         self.side_stack.addWidget(self._build_split_card())  # thứ tự = TABS
         self.side_stack.addWidget(self._build_reframe_card())
+        self.side_stack.addWidget(self._build_speed_card())
         self.side_stack.addWidget(self._build_frames_card())
         self.side_scroll = QScrollArea()
         self.side_scroll.setWidget(self.side_stack)
@@ -362,7 +373,7 @@ class CutPage(QWidget):
 
     def _folder_row(self, v: QVBoxLayout, tab: str,
                     per_video: bool = True) -> tuple[w.ElidedLabel, QCheckBox | None, QCheckBox]:
-        """Lưu vào + Đổi, "Thư mục riêng mỗi video" (trừ thẻ Đổi tỉ lệ: mọi file ra chung một thư mục), "Mở thư mục
+        """Lưu vào + Đổi, "Thư mục riêng mỗi video" (trừ thẻ Đổi tỉ lệ, Đổi tốc độ: mọi file ra chung một thư mục), "Mở thư mục
         khi xong"."""
         self._section(v, "Lưu vào")
         row = QHBoxLayout()
@@ -515,6 +526,46 @@ class CutPage(QWidget):
         v.addStretch(1)
         return card
 
+    def _build_speed_card(self) -> QWidget:
+        """Thẻ Đổi tốc độ: Tốc độ (nút hay dùng + Khác…) · thời lượng mới của video đang chọn · Tiếng · Lưu vào."""
+        card = QGroupBox("Cài đặt đổi tốc độ")
+        v = QVBoxLayout(card)
+        v.setContentsMargins(14, 30, 14, 14)
+        v.setSpacing(theme.SP['xs'])
+        self._section(v, "Tốc độ")
+        self.speed_box = Segmented(SPEED_LABELS, 2.0, SPEED_TIPS, columns=4)
+        self.speed_box.currentIndexChanged.connect(self._settings_changed)
+        v.addWidget(self.speed_box)
+        self.speed_spin = QDoubleSpinBox()
+        self.speed_spin.setRange(speed_mod.MIN, speed_mod.MAX)
+        self.speed_spin.setSingleStep(0.05)
+        self.speed_spin.setDecimals(2)
+        self.speed_spin.setSuffix("x")
+        self.speed_spin.setToolTip("Từ 0.5x (chậm một nửa) đến 4x (nhanh gấp 4)")
+        self.speed_spin.valueChanged.connect(self._settings_changed)
+        v.addWidget(self.speed_spin)
+        self.speed_hint = QLabel("")  # "a.mp4 0:06 → 0:03" (chữ thường: tên file không thành HTML)
+        self.speed_hint.setObjectName("muted")
+        self.speed_hint.setWordWrap(True)
+        self.speed_hint.setTextFormat(Qt.TextFormat.PlainText)
+        v.addWidget(self.speed_hint)
+        self.speed_warn = QLabel("")
+        self.speed_warn.setWordWrap(True)
+        self.speed_warn.setTextFormat(Qt.TextFormat.RichText)
+        self.speed_warn.setText(theme.span("warn", "Phát chậm phải lặp lại khung hình nên chuyển động có thể hơi giật. "
+                                                   "Video quay 60 khung/giây trở lên thì mượt hơn."))
+        v.addWidget(self.speed_warn)
+        self._section(v, "Tiếng")
+        self.speed_keep_chk = QCheckBox("Giữ tiếng gốc (không đổi giọng)")
+        self.speed_keep_chk.setToolTip("Bật: tiếng nhanh / chậm theo hình nhưng giọng không the thé hay trầm đi.\n"
+                                       "Tắt: file ra không có tiếng")
+        self.speed_keep_chk.toggled.connect(self._settings_changed)
+        v.addWidget(self.speed_keep_chk)
+        row = self._folder_row(v, "speed", per_video=False)  # mọi file ra chung một thư mục
+        self.speed_folder_label, _per, self.speed_open_after_chk = row
+        v.addStretch(1)
+        return card
+
     def _build_frames_card(self) -> QWidget:
         card = QGroupBox("Cài đặt xuất ảnh")
         v = QVBoxLayout(card)
@@ -592,6 +643,13 @@ class CutPage(QWidget):
         self.reframe_aspect_box.setCurrentIndex(max(0, self.reframe_aspect_box.findData(r.aspect)))
         self.reframe_size_box.setCurrentIndex(max(0, self.reframe_size_box.findData(r.size)))
         self.reframe_open_after_chk.setChecked(r.open_after)
+        sp = self.speed
+        i = self.speed_box.findData(sp.speed)
+        self.speed_box.setCurrentIndex(i if i >= 0 else self.speed_box.findData(SPEED_OTHER))
+        self.speed_spin.setValue(sp.speed)
+        self.speed_spin.setVisible(i < 0)
+        self.speed_keep_chk.setChecked(not sp.mute)
+        self.speed_open_after_chk.setChecked(sp.open_after)
         for tab in FOLDER_KEYS:
             lab = self._folder_label(tab)
             lab.setText(self.folder(tab))
@@ -617,7 +675,7 @@ class CutPage(QWidget):
         self._refresh()
 
     def _folder_label(self, tab: str) -> w.ElidedLabel:
-        return {"split": self.folder_label, "reframe": self.reframe_folder_label,
+        return {"split": self.folder_label, "reframe": self.reframe_folder_label, "speed": self.speed_folder_label,
                 "frames": self.frames_folder_label}[tab]
 
     def folder(self, tab: str) -> str:
@@ -828,7 +886,7 @@ class CutPage(QWidget):
 
     # ---------- cài đặt ----------
     def _read_settings(self) -> str:
-        """Ô nhập → self.split / self.reframe / self.frames (cách lấp khung đổi qua ô xem trước, không đọc ở đây).
+        """Ô nhập → self.split / self.reframe / self.speed / self.frames (cách lấp khung đổi qua ô xem trước, không đọc ở đây).
         Trả câu lỗi của thẻ Chia đoạn ("" = hợp lệ)."""
         s, f, rf = self.split, self.frames, self.reframe
         s.mode = next((k for k, r in self.mode_radio.items() if r.isChecked()), s.mode)
@@ -857,10 +915,15 @@ class CutPage(QWidget):
         rf.aspect = self.reframe_aspect_box.currentData() or "1:1"
         rf.size = self.reframe_size_box.currentData() or "1080"
         rf.open_after = self.reframe_open_after_chk.isChecked()
+        sp = self.speed
+        pick = self.speed_box.currentData()
+        sp.speed = speed_mod.clamp(self.speed_spin.value() if pick == SPEED_OTHER else pick)
+        sp.mute = not self.speed_keep_chk.isChecked()
+        sp.open_after = self.speed_open_after_chk.isChecked()
         return err
 
     def _job(self, tab: str):
-        return {"split": self.split, "reframe": self.reframe, "frames": self.frames}[tab]
+        return {"split": self.split, "reframe": self.reframe, "speed": self.speed, "frames": self.frames}[tab]
 
     def _tab_of(self, wd) -> str:
         """Ô nhập này nằm ở thẻ nào."""
@@ -907,6 +970,7 @@ class CutPage(QWidget):
         _save(self.settings, "cut/split", self.split)
         _save(self.settings, "cut/frames", self.frames)
         _save(self.settings, "cut/reframe", self.reframe)
+        _save(self.settings, "cut/speed", self.speed)
         self.settings.setValue("cut/recursive", self.recursive_chk.isChecked())
         self.settings.setValue("cut/tab", self.tab())
         rows = [[r.data(0, PATH_ROLE), self.roots.get(r.data(0, PATH_ROLE))] for r in self._rows()]
@@ -952,6 +1016,8 @@ class CutPage(QWidget):
             ftext = f"Dự kiến: <b>~{n} ảnh</b>" + (theme.span("muted", " (video đầu)")
                                                     if len(self._ready_files()) > 1 else "")
         self.frames_estimate.setText(ftext)
+        if self.tab() == "speed" and not speed_mod.changed(self.speed.speed):
+            return "1x là tốc độ gốc — chọn tốc độ khác để chạy"
         return split_err if self.tab() == "split" else ""
 
     # ---------- ảnh xem trước cách lấp khung + cỡ ra ----------
@@ -1000,6 +1066,14 @@ class CutPage(QWidget):
             self.reframe_fit_label.setText(f"Đang dùng: <b>{FIT_NAMES.get(rf.fit, rf.fit)}</b> · xem trước "
                                            f"<i>{html.escape(Path(p).name)}</i>")
             self.reframe_tiles.show_for(W, H, (p, i.width, i.height, i.duration), rf.fit)
+        elif tab == "speed":
+            sp = self.speed
+            self.speed_spin.setVisible(self.speed_box.currentData() == SPEED_OTHER)
+            self.speed_warn.setVisible(sp.speed < 1)
+            p = self._preview_clip(lambda i: (i.width, i.height))
+            sec = self.infos[p].duration if p else 60.0
+            self.speed_hint.setText(f"{Path(p).name if p else 'Video dài'} {w.fmt_dur(sec)} → "
+                                    f"{w.fmt_dur(sec / sp.speed)}")
         elif tab == "split":
             s = self.split
             on = s.exact and s.aspect != "keep"
@@ -1036,13 +1110,13 @@ class CutPage(QWidget):
         else:
             todo = [p for p in ready if self.status[tab].get(p) != "done"]
             again = bool(ready) and not todo
-            verb = {"split": "Chia", "reframe": "Đổi tỉ lệ", "frames": "Xuất ảnh"}[tab]
+            verb = VERBS[tab]
             if again:
                 self.start_btn.setText("Chạy lại")
             elif tab == "split":
                 self.start_btn.setText(f"Bắt đầu chia {len(todo)} video" if len(todo) > 1 else "Bắt đầu chia")
-            elif tab == "reframe":
-                self.start_btn.setText(f"Đổi tỉ lệ {len(todo)} video" if len(todo) > 1 else "Đổi tỉ lệ")
+            elif tab in WHOLE_TABS:
+                self.start_btn.setText(f"{verb} {len(todo)} video" if len(todo) > 1 else verb)
             else:
                 self.start_btn.setText(f"Bắt đầu xuất ảnh {len(todo)} video" if len(todo) > 1
                                        else "Bắt đầu xuất ảnh")
@@ -1136,8 +1210,7 @@ class CutPage(QWidget):
         self._runner = ffmpeg_tools.Runner()
         self._set_busy(True)
         self.counterChanged.emit(f"1/{len(todo)}")
-        verb = {"split": "chia", "reframe": "đổi tỉ lệ", "frames": "xuất ảnh"}[tab]
-        self._log(f"Bắt đầu {verb} {len(todo)} video → {folder}")
+        self._log(f"Bắt đầu {VERBS[tab].lower()} {len(todo)} video → {folder}")
         args = (self._runner, tab, todo, job, Path(folder), self._encoder, {p: self.infos[p] for p in todo}, reuse,
                 {p: self.roots.get(p) for p in todo})
         threading.Thread(target=self._work, args=args, daemon=True).start()
@@ -1181,8 +1254,8 @@ class CutPage(QWidget):
         return hw, jobs
 
     def _work_one(self, runner, tab, p, job, folder, encoder, info, old, root=None) -> bool:
-        """Một video. False = bị Dừng (không làm video sau). `root`: thư mục đã thêm chứa video (thẻ Đổi tỉ lệ giữ
-        cây thư mục con theo nó)."""
+        """Một video. False = bị Dừng (không làm video sau). `root`: thư mục đã thêm chứa video (thẻ Đổi tỉ lệ, Đổi tốc
+        độ giữ cây thư mục con theo nó)."""
         self.b.progress.emit(p, -1.0, "")
 
         def prog(frac, text):
@@ -1213,6 +1286,8 @@ class CutPage(QWidget):
             elif tab == "reframe":
                 res = cutter.reframe_video(runner, p, info, job, folder, encoder, root=root, on_progress=prog,
                                            hwdec=hw)
+            elif tab == "speed":
+                res = cutter.speed_video(runner, p, info, job, folder, encoder, root=root, on_progress=prog, hwdec=hw)
             else:
                 res = cutter.extract_frames(runner, p, info, job, folder, on_progress=prog, reuse=spot, hwdec=hw)
             self.b.video_done.emit(p, res, "", None)
@@ -1236,11 +1311,13 @@ class CutPage(QWidget):
 
     @staticmethod
     def _unit(tab: str) -> str:
-        return {"split": "đoạn", "reframe": "video", "frames": "ảnh"}[tab]
+        return {"split": "đoạn", "reframe": "video", "speed": "video", "frames": "ảnh"}[tab]
 
-    def _reframe_done_text(self, path: str, res) -> str:
-        """"✓ 1080×1080" khi xử lý lại hình, "✓ Chép nguyên (đã đúng 1:1)" khi chép nguyên."""
+    def _whole_done_text(self, path: str, res) -> str:
+        """"✓ 1080×1080" khi xử lý lại hình, "✓ Chép nguyên (đã đúng 1:1)" khi chép nguyên; thẻ Đổi tốc độ: "✓ 2x"."""
         job = self._run.get("job")
+        if self._run["tab"] == "speed":
+            return f"✓ {speed_mod.label(job.speed)}"
         if res.mode == "copy":
             return f"✓ Chép nguyên (đã đúng {job.aspect})"
         info = self.infos.get(path)
@@ -1293,8 +1370,8 @@ class CutPage(QWidget):
                     self._log(f"   {e}")
             else:
                 self.status[tab][path] = "done"
-                if tab == "reframe":
-                    text = self._reframe_done_text(path, res)
+                if tab in WHOLE_TABS:
+                    text = self._whole_done_text(path, res)
                     self.status_text[tab][path] = text
                     self._log(f"{name} → {text[2:]} ({fmt_secs(spent)})")
                 else:
@@ -1305,7 +1382,7 @@ class CutPage(QWidget):
             self._stopped[(tab, path)] = (Path(folder), stem, [Path(f) for f in files],
                                           self._run_key(self._run["folder"], self._run["job"]))
             self.status[tab][path] = "stopped"
-            if tab == "reframe":  # một video một file: file dở đã xoá
+            if tab in WHOLE_TABS:  # một video một file: file dở đã xoá
                 self.status_text[tab][path] = "Đã dừng"
                 self._log(f"{name}: Đã dừng (đã xoá file dở — chạy lại sẽ làm lại từ đầu)")
             else:
@@ -1341,8 +1418,9 @@ class CutPage(QWidget):
         else:
             ok = sum(1 for p in run["todo"] if self.status[tab].get(p) == "done")
             n = len(run["todo"])
-            if tab == "reframe":
-                text = f"Xong: đổi tỉ lệ {ok}/{n} video" if ok < n else f"Xong: đổi tỉ lệ {n} video"
+            if tab in WHOLE_TABS:
+                verb = VERBS[tab].lower()
+                text = f"Xong: {verb} {ok}/{n} video" if ok < n else f"Xong: {verb} {n} video"
                 self._log(text)
                 self.notice.emit(text, "ok" if ok == n else "warn")
             else:

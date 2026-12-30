@@ -7,11 +7,13 @@ from __future__ import annotations
 import math
 import random
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from fractions import Fraction
 from pathlib import Path
 
 from . import encoders
 from . import hwdec as hwdec_mod  # tham số các hàm dưới cũng tên "hwdec"
+from . import speed as speed_mod
 from .probe import MediaInfo
 from .video_build import fit_chain, square_chain
 
@@ -370,6 +372,28 @@ def reframe_args(src: str, info: MediaInfo, s: ReframeSettings, out: Path, encod
     return [*head, *_encode_tail(info, square_chain(info) + fit_chain(normalize_fit(s.fit), W, H), encoder, out)]
 
 
+# ---------- đổi tốc độ hàng loạt (cả video) ----------
+@dataclass
+class SpeedSettings:
+    speed: float = 2.0
+    mute: bool = False  # True = bỏ tiếng; False = tiếng nhanh / chậm theo hình, giữ cao độ giọng
+    open_after: bool = False
+
+
+def speed_args(src: str, info: MediaInfo, s: SpeedSettings, out: Path, encoder: str, hwdec: str = "") -> list[str]:
+    """Tham số FFmpeg đổi tốc độ cả video: giữ cỡ khung và số khung hình / giây của video gốc."""
+    fps = info.fps or 30
+    # khung lấy lại theo fps gốc ngay sau khi đổi mốc thời gian: nhanh thì bớt khung, chậm thì lặp khung
+    flt = f"setpts=PTS/{s.speed:g},fps={Fraction(fps).numerator}/{Fraction(fps).denominator}"
+    if info.width % 2 or info.height % 2 or not info.square:  # H.264 không nhận cạnh lẻ (như split_args)
+        flt += ",scale=trunc(iw/2)*2:trunc(ih/2)*2"
+    head = [*(hwdec_mod.args(hwdec) if hwdec else []), "-i", src, "-map", "0:v:0"]
+    if info.has_audio and not s.mute:
+        # tiếng bắt đầu trễ hơn hình: chèn im lặng ở đầu trước khi đổi tốc độ để khỏi lệch
+        head += ["-map", "0:a?", "-af", "aresample=async=1:first_pts=0," + speed_mod.tempo(s.speed).rstrip(",")]
+    return [*head, *_encode_tail(info, flt, encoder, out)]
+
+
 # ---------- xuất ảnh ----------
 FRAME_MODES = ("count", "every_sec", "every_n", "scene")
 
@@ -668,13 +692,29 @@ def reframe_video(runner, src: str, info: MediaInfo, s: ReframeSettings, folder:
                   root: str | None = None, on_progress=None, hwdec: str = "") -> RunResult:
     """Đổi tỉ lệ cả một video ra <thư mục>/<tên gốc> <tỉ lệ>.mp4 (không ghi đè). Chép nguyên lỗi → mã hoá lại; card
     lỗi → CPU. Bị Dừng → xoá file dở, ném CancelledError có `files` rỗng."""
+    return _whole_video(runner, src, f"{Path(src).stem} {reframe_suffix(s.aspect)}", info.duration, folder, encoder,
+                        lambda out, enc, hw, mode: reframe_args(src, info, s, out, enc, hw, mode), root, on_progress,
+                        hwdec, reframe_mode(info, s))
+
+
+def speed_video(runner, src: str, info: MediaInfo, s: SpeedSettings, folder: Path, encoder: str,
+                root: str | None = None, on_progress=None, hwdec: str = "") -> RunResult:
+    """Đổi tốc độ cả một video ra <thư mục>/<tên gốc> <tốc độ>.mp4 (vd "a 2x.mp4"). Không ghi đè; Dừng và lỗi card như
+    reframe_video."""
+    s = replace(s, speed=speed_mod.clamp(s.speed))
+    return _whole_video(runner, src, f"{Path(src).stem} {speed_mod.label(s.speed)}", info.duration / s.speed, folder,
+                        encoder, lambda out, enc, hw, _mode: speed_args(src, info, s, out, enc, hw), root, on_progress,
+                        hwdec, "encode")
+
+
+def _whole_video(runner, src: str, stem: str, seconds: float, folder: Path, encoder: str, make_args, root: str | None,
+                 on_progress, hwdec: str, mode: str) -> RunResult:
+    """Một video vào → một file ra dài `seconds` giây. `make_args(out, encoder, hwdec, mode)` trả tham số FFmpeg."""
     from .ffmpeg_tools import CancelledError, FFmpegError
     d = reframe_dir(folder, src, root)
     d.mkdir(parents=True, exist_ok=True)
-    stem = f"{Path(src).stem} {reframe_suffix(s.aspect)}"
     out = unique_file(d, stem, "mp4")
-    mode = reframe_mode(info, s)
-    total = max(info.duration, 0.001)
+    total = max(seconds, 0.001)
 
     def prog(block):
         t = _out_seconds(block)
@@ -686,7 +726,7 @@ def reframe_video(runner, src: str, info: MediaInfo, s: ReframeSettings, folder:
     err = ""
     while True:
         try:
-            runner.ffmpeg(reframe_args(src, info, s, out, enc, hw, mode), on_progress=prog)
+            runner.ffmpeg(make_args(out, enc, hw, mode), on_progress=prog)
             break
         except CancelledError as e:
             out.unlink(missing_ok=True)

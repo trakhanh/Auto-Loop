@@ -137,7 +137,7 @@ def _render(project, start: float, runner: ft.Runner | None, version: int, secon
             for seg, d in chosen:
                 runner.check()
                 blocks.append((video_build.source_audio_segment(runner, seg, paths, tl.audible, tl.fps, vs.fade_out,
-                                                                tl.offsets, sgains), d))
+                                                                tl.offsets, sgains, tl.speeds), d))
             alist = work / "source.ffconcat"
             video_build.write_concat(alist, blocks)
             inputs += ["-f", "concat", "-safe", "0", "-i", str(alist)]

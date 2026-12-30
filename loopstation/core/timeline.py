@@ -8,6 +8,7 @@ from pathlib import Path
 from fractions import Fraction
 
 from . import planner
+from . import speed as speed_mod
 from .encoders import resolution_size
 from .probe import MediaInfo, frames_at, probe, probe_many
 from .project import MAX_DURATION, Project
@@ -30,6 +31,7 @@ class Timeline:
     ambient_infos: dict[int, MediaInfo] = field(default_factory=dict)
     audible: dict[int, bool] = field(default_factory=dict)  # clip nào được giữ tiếng gốc
     offsets: dict[int, int] = field(default_factory=dict)  # số frame bỏ ở đầu mỗi clip (cắt đoạn lấy)
+    speeds: dict[int, float] = field(default_factory=dict)  # clip nào phát nhanh / chậm (không có = tốc độ gốc)
     music_items: list[planner.MusicItem] = field(default_factory=list)
     use_music: bool = False
     use_source: bool = False
@@ -101,6 +103,8 @@ def build(project: Project) -> Timeline:
         else:
             tl.errors.append("Chưa có clip video hợp lệ nào được bật.")
         return tl
+    tl.speeds = {i: speed_mod.clamp(vs.clips[i].speed) for i, inf in tl.clip_infos.items()
+                 if not inf.is_image and speed_mod.changed(speed_mod.clamp(vs.clips[i].speed))}
     videos = [tl.clip_infos[k] for k in sorted(tl.clip_infos) if not tl.clip_infos[k].is_image]
     first = videos[0] if videos else None
     main = _main_clip(vs, tl.clip_infos)
@@ -126,7 +130,10 @@ def build(project: Project) -> Timeline:
             tl.clip_infos[key] = info
         else:
             tl.warnings.append(f"Bỏ qua {label} lỗi: {path} ({info.error or 'không có hình'})")
-    vid_fps = [snap_fps(inf.fps) for inf in tl.clip_infos.values() if not inf.is_image]
+    # clip làm chậm: mỗi giây chỉ còn fps × tốc độ khung thật (60 fps phát 0.5x còn 30, xuất 30 fps là vừa đủ)
+    slow = {i: float(tl.clip_infos[i].fps) * s for i, s in tl.speeds.items() if s < 1}
+    vid_fps = [snap_fps(inf.fps) for i, inf in tl.clip_infos.items()
+               if not inf.is_image and not (i in slow and slow[i] <= float(tl.fps) * 1.002)]
     out = f"{float(tl.fps):g}"
     lower = sorted({f"{float(f):g}" for f in vid_fps if f < tl.fps}, key=float)
     higher = sorted({f"{float(f):g}" for f in vid_fps if f > tl.fps}, key=float)
@@ -136,6 +143,10 @@ def build(project: Project) -> Timeline:
     elif lower:
         tl.notes.append(f"Clip {' / '.join(lower)} fps được lặp khung lên {out} fps — không mất khung nào, "
                        f"clip {out} fps giữ nguyên.")
+    stutter = sorted({s for i, s in tl.speeds.items() if s < 1 and slow[i] < float(tl.fps) * 0.998})
+    if stutter:
+        tl.notes.append(f"Clip làm chậm {' / '.join(speed_mod.label(s) for s in stutter)} không đủ khung hình thật cho "
+                       f"{out} fps nên được lặp khung — chuyển động có thể hơi giật.")
     out_r = tl.width / tl.height if tl.height else 1.0
     if vs.fit == "letterbox" and any(inf.width and inf.height and abs(math.log(inf.width / inf.height / out_r)) > 0.08
                                      for inf in tl.clip_infos.values()):
@@ -144,7 +155,7 @@ def build(project: Project) -> Timeline:
     if videos and min(tl.width, tl.height) > 1.5 * max(min(i.width, i.height) for i in videos):
         tl.warnings.append(f"Đang phóng to clip lên {tl.width}×{tl.height} — hình không nét hơn, nhưng "
                            "YouTube cấp chất lượng nén tốt hơn cho video 2K/4K.")
-    tl.frames = {i: frames_at(inf, tl.fps, vs.image_duration) for i, inf in tl.clip_infos.items()}
+    tl.frames = {i: frames_at(inf, tl.fps, vs.image_duration, tl.speeds.get(i, 1.0)) for i, inf in tl.clip_infos.items()}
     _apply_trims(tl, vs)
 
     if vs.logo and not os.path.isfile(vs.logo):
@@ -155,6 +166,9 @@ def build(project: Project) -> Timeline:
     clips_audible = vs.source_audio in ("only", "mix")
     tl.audible = {k: inf.has_audio and (clips_audible if k >= 0 else vs.bookend_audio)
                   for k, inf in tl.clip_infos.items()}
+    for i in tl.speeds:  # người dùng chọn tắt tiếng clip đã đổi tốc độ
+        if vs.clips[i].speed_mute:
+            tl.audible[i] = False
     tl.use_source = any(tl.audible.values())
 
     # kiểu "Chỉ video": bỏ playlist nhạc (tiếng nền, tiếng gốc vẫn dùng được)
@@ -335,7 +349,7 @@ def _main_clip(vs, infos: dict[int, MediaInfo]) -> MediaInfo | None:
         if c.plays_mode == "duration":
             weight = c.play_seconds
         else:
-            weight = inf.duration * max(1, c.max if c.plays_mode == "random" else c.count)
+            weight = inf.duration / speed_mod.clamp(c.speed) * max(1, c.max if c.plays_mode == "random" else c.count)
         if weight > best_w:
             best, best_w = inf, weight
     return best
@@ -433,10 +447,10 @@ def _apply_trims(tl: Timeline, vs) -> None:
         c = vs.clips[i]
         if c.trim_start <= 0 and c.trim_end <= 0:
             continue
-        n = tl.frames[i]
-        keep_min = max(2, round(MIN_KEEP * tl.fps))
-        start = max(0, round(c.trim_start * tl.fps))
-        end_cut = max(0, round(c.trim_end * tl.fps))
+        n, sp = tl.frames[i], tl.speeds.get(i, 1.0)  # giây của clip gốc → frame trong video xuất
+        keep_min = max(2, round(MIN_KEEP / sp * tl.fps))
+        start = max(0, round(c.trim_start / sp * tl.fps))
+        end_cut = max(0, round(c.trim_end / sp * tl.fps))
         if n - start - end_cut < keep_min:
             # cắt quá tay: giữ lại ít nhất MIN_KEEP giây, ưu tiên giữ điểm bắt đầu đã chọn
             start = min(start, max(0, n - keep_min))

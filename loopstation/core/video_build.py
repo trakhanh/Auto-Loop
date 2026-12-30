@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import encoders
 from . import ffmpeg_tools as ft
+from . import speed as speed_mod
 from .planner import Segment
 from .probe import IMAGE_EXTS
 
@@ -131,12 +132,16 @@ def _square(path: str) -> str:
     return square_chain(probe(path)) if path else ""
 
 
-def _norm(fit: str, w: int, h: int, fps: Fraction, p: str = "", path: str = "") -> str:
-    """Chuỗi chuẩn hoá chung: hệ màu, khung hình, HDR → SDR, fps cố định, đệm frame cuối để luôn đủ frame."""
+def _norm(fit: str, w: int, h: int, fps: Fraction, p: str = "", path: str = "", speed: float = 1.0) -> str:
+    """Chuỗi chuẩn hoá chung: tốc độ, hệ màu, khung hình, HDR → SDR, fps cố định, đệm frame cuối để luôn đủ frame."""
     is_img = bool(path and os.path.splitext(path)[1].lower() in IMAGE_EXTS)
     tail = "loop=loop=-1:size=1:start=0,setpts=N" if is_img else "tpad=stop_mode=clone:stop_duration=5"
-    return (f"{color_fix(path)}setpts=PTS-STARTPTS,{_square(path)}{fit_chain(fit, w, h, p)},{tone_chain(path)}"
-            f"fps={fps.numerator}/{fps.denominator},{tail}")
+    rate = f"fps={fps.numerator}/{fps.denominator}"
+    if speed > 1 and not is_img:  # phát nhanh: bỏ khung thừa TRƯỚC khi co giãn / đổi màu (4x khỏi xử lý thừa 3/4 số khung)
+        return (f"{color_fix(path)}{speed_mod.pts(speed)},{rate},{_square(path)}{fit_chain(fit, w, h, p)},"
+                f"{tone_chain(path)}{tail}")
+    return (f"{color_fix(path)}{speed_mod.pts(1.0 if is_img else speed)},{_square(path)}{fit_chain(fit, w, h, p)},"
+            f"{tone_chain(path)}{rate},{tail}")
 
 
 def _run_cached(runner: ft.Runner, sub: str, key: str, ext: str, build) -> Path:
@@ -179,14 +184,17 @@ def segment_look(seg: Segment, look, look_bookends: bool):
 
 
 def segment_graph(seg: Segment, paths: dict[int, str], fps: Fraction, width: int, height: int, fit: str, pix: str,
-                  fade: float, off_a: int, off_b: int, look, side: str, skip: int = 0, seek_a: int = 0) -> str:
+                  fade: float, off_a: int, off_b: int, look, side: str, skip: int = 0, seek_a: int = 0,
+                  speeds: dict[int, float] | None = None) -> str:
     """Filtergraph của một khối (chỉ hình) → nhãn [v]. Dùng chung cho lúc xuất (mã hoá) và bộ phát xem trước
     (khung hình thô), nên hình xem trước giống hệt bản xuất.
     `skip`: bỏ `skip` frame đầu của khối (xem trước bắt đầu giữa khối).
+    `speeds`: tốc độ từng clip (không có = 1); mọi vị trí frame đều tính SAU khi đổi tốc độ.
     `seek_a`: số frame đầu vào A đã được tua sẵn bằng -ss (xem trước clip dài: không giải mã lại từ đầu clip)."""
     from .look import graph as look_graph
     n = seg.frames
     n_out = n - skip
+    sp_a, sp_b = (speeds or {}).get(seg.clip, 1.0), (speeds or {}).get(seg.clip_b, 1.0)
     fade_f = ""
     if fade > 0:
         st = seconds(n, fps) - fade - seconds(skip, fps)
@@ -194,16 +202,16 @@ def segment_graph(seg: Segment, paths: dict[int, str], fps: Fraction, width: int
                   else f",fade=t=out:st=0:d={max(0.001, fade + st):.6f}")  # bắt đầu giữa đoạn mờ dần
     a0 = seg.start + off_a + skip - seek_a
     if seg.kind == "body":
-        pre = (f"[0:v]{_norm(fit, width, height, fps, '', paths[seg.clip])},"
+        pre = (f"[0:v]{_norm(fit, width, height, fps, '', paths[seg.clip], sp_a)},"
                f"trim=start_frame={a0}:end_frame={a0 + n_out},setpts=PTS-STARTPTS")
         if look is not None:
             fx = (fade_f[1:] + ",") if fade_f else ""
             return f"{pre}[pre];{look_graph(look, 'pre', 'lk', width, height)};[lk]{fx}format={pix}[v]"
         return f"{pre}{fade_f},format={pix}[v]"
     d = seconds(n, fps)
-    graph = (f"[0:v]{_norm(fit, width, height, fps, 'x', paths[seg.clip])},"
+    graph = (f"[0:v]{_norm(fit, width, height, fps, 'x', paths[seg.clip], sp_a)},"
              f"trim=start_frame={seg.start + off_a}:end_frame={seg.end + off_a},setpts=PTS-STARTPTS[va];"
-             f"[1:v]{_norm(fit, width, height, fps, 'y', paths[seg.clip_b])},"
+             f"[1:v]{_norm(fit, width, height, fps, 'y', paths[seg.clip_b], sp_b)},"
              f"trim=start_frame={off_b}:end_frame={off_b + n},setpts=PTS-STARTPTS[vb];")
     va, vb = "va", "vb"
     if look is not None and side:
@@ -217,6 +225,13 @@ def segment_graph(seg: Segment, paths: dict[int, str], fps: Fraction, width: int
     else:
         graph += f",{tr}format={pix}[v]"
     return graph
+
+
+def _speed_key(seg: Segment, speeds: dict[int, float] | None) -> list[str]:
+    """Phần thêm vào khoá bộ nhớ đệm khi clip của khối đổi tốc độ (tốc độ gốc: khoá như cũ, khối cũ dùng lại được)."""
+    sides = (seg.clip, seg.clip_b) if seg.kind == "xfade" else (seg.clip,)
+    sp = [(speeds or {}).get(c, 1.0) for c in sides]
+    return [f"sp{s:g}" for s in sp] if any(speed_mod.changed(s) for s in sp) else []
 
 
 def encode_segment(
@@ -235,6 +250,7 @@ def encode_segment(
     look=None,
     look_bookends: bool = False,
     strict_cap: bool = False,
+    speeds: dict[int, float] | None = None,
 ) -> Path:
     """Encode một khối (chỉ hình). Cùng nội dung + thông số thì dùng lại từ cache.
     `offsets`: số frame bỏ ở đầu mỗi clip (cắt chỉ lấy đoạn giữa); vị trí trong `seg` tính từ sau đoạn bỏ.
@@ -248,13 +264,14 @@ def encode_segment(
     key = _key(BLOCK_VERSION, seg.kind, *ids, seg.start + off_a, seg.end + off_a, off_b, fps, width, height,
                fit, encoder, quality, f"{fade:.3f}", *([f"max{maxrate}{'s' if strict_cap else ''}"] if maxrate else []),
                *([f"look{look.key()}"] if look is not None else []), *([f"side{side}"] if side else []),
-               *color_key(*(paths[seg.clip], *([paths[seg.clip_b]] if seg.kind == "xfade" else []))))
+               *color_key(*(paths[seg.clip], *([paths[seg.clip_b]] if seg.kind == "xfade" else []))),
+               *_speed_key(seg, speeds))
     pix = encoders.pix_fmt(encoder)
     gop = max(1, round(float(fps) * 2))
     tail = (["-frames:v", str(n), *encoders.encoder_args(encoder, quality, gop, maxrate, strict_cap),
              *COLOR_TAGS,
              "-video_track_timescale", str(timescale(fps)), "-an", "-sn", "-dn", "-f", "mp4"])
-    graph = segment_graph(seg, paths, fps, width, height, fit, pix, fade, off_a, off_b, look, side)
+    graph = segment_graph(seg, paths, fps, width, height, fit, pix, fade, off_a, off_b, look, side, speeds=speeds)
     inputs = _input(paths[seg.clip], fps) + (_input(paths[seg.clip_b], fps) if seg.kind == "xfade" else [])
 
     def build(out: str) -> list[str]:
@@ -276,6 +293,7 @@ def source_audio_segment(
     fade_out: float = 0.0,
     offsets: dict[int, int] | None = None,
     gains: dict[int, float] | None = None,
+    speeds: dict[int, float] | None = None,
 ) -> Path:
     """Tiếng gốc khớp đúng khối video (WAV 48 kHz stereo). Clip tắt tiếng/không có tiếng → im lặng.
     `gains`: dB tự cân cho từng clip (audio_build.source_gains) — clip to / nhỏ khác nhau về cùng mức."""
@@ -289,7 +307,7 @@ def source_audio_segment(
     ids = [(_file_id(paths[c]) if audible.get(c) else "silence", s) for c, s in sides]
     gdb = {c: round((gains or {}).get(c, 0.0), 2) for c, _ in sides}
     key = _key(BLOCK_VERSION, "a", seg.kind, *ids, n_s, f"{fade:.3f}",
-               *(f"g{gdb[c]:.2f}" for c, _ in sides if gdb[c]))
+               *(f"g{gdb[c]:.2f}" for c, _ in sides if gdb[c]), *_speed_key(seg, speeds))
     fmt = "aformat=sample_fmts=s16:channel_layouts=stereo"
 
     def build(out: str) -> list[str]:
@@ -298,7 +316,8 @@ def source_audio_segment(
             if audible.get(clip):
                 inputs += ["-i", paths[clip]]
                 vol = f"volume={gdb[clip]:.2f}dB," if gdb[clip] else ""
-                chains.append(f"[{k}:a:0]asetpts=PTS-STARTPTS,aresample=48000,{vol}{fmt},apad,"
+                chains.append(f"[{k}:a:0]asetpts=PTS-STARTPTS,aresample=48000,"
+                              f"{speed_mod.tempo((speeds or {}).get(clip, 1.0))}{vol}{fmt},apad,"
                               f"atrim=start_sample={start}:end_sample={start + n_s},"
                               f"asetpts=PTS-STARTPTS[s{k}]")
             else:

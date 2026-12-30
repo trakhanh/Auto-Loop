@@ -37,6 +37,9 @@ CARDS = [
     ("reframe", "crop", "accent", "Đổi tỉ lệ hàng loạt",
      "Nhiều video → mỗi video một bản 1:1 / 9:16 / 4:5, nền mờ hoặc cắt",
      "Kéo cả thư mục 500 video vào là xong"),
+    ("speed", "zap", "warn", "Đổi tốc độ hàng loạt",
+     "Nhiều video → mỗi video một bản nhanh hoặc chậm hơn, từ 0.5x đến 4x",
+     "Giữ tiếng không đổi giọng, hoặc tắt tiếng"),
     ("cut", "scissors", "info", "Chia video thành đoạn",
      "Cắt video dài thành nhiều đoạn ngắn để up hàng loạt — chia đều, theo độ dài, ngẫu nhiên, theo mốc.",
      "Đổi sang 9:16 nền mờ cho TikTok / Shorts"),
@@ -56,7 +59,7 @@ CARDS = [
 
 
 MAIN_KEYS = ("video_music", "video_only", "music_only")  # ba kiểu sản phẩm: hàng chính; còn lại là công cụ, nhẹ hơn
-BIG_TOOLS = ("download", "reframe", "cut", "frames")  # công cụ lớn: hàng riêng, thẻ to
+BIG_TOOLS = ("download", "reframe", "speed", "cut", "frames")  # công cụ lớn: hàng riêng, thẻ to
 FILE_TOOLS = ("cull", "rename")  # công cụ cho file render (ảnh / video theo cảnh): hàng riêng, thẻ to
 
 
@@ -145,7 +148,7 @@ class HomePage(QWidget):
         self.cards: dict[str, HomeCard] = {}
         n_main = n_tool = 0
         dl_row = QHBoxLayout()
-        file_row = QGridLayout()  # 4 cột đều như hàng trên: một hai thẻ vẫn cùng cỡ thẻ hàng trên, không giãn hết hàng
+        file_row = QGridLayout()  # số cột đều như hàng trên: một hai thẻ vẫn cùng cỡ thẻ hàng trên, không giãn hết hàng
         file_row.setSpacing(theme.SP['lg'])
         for c in range(len(BIG_TOOLS)):
             file_row.setColumnStretch(c, 1)

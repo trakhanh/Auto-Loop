@@ -284,7 +284,7 @@ Lấy ảnh theo số ảnh, mỗi N giây, mỗi N khung hình hoặc mỗi l�
 
 | | Bước | Làm gì |
 |:-:|---|---|
-| **1** | **Video** | Kéo thả clip hoặc cả thư mục vào bảng, đặt **số lần phát**. Có clip `loop…` thì bấm **Xếp clip ▾ › Xen kẽ clip nền…**; có nhiều clip Loop1, Loop2… thì **Xếp clip ▾ › Xếp lần lượt từng loop…**. Cài đặt nằm dưới trình phát: thẻ **Độ dài** (thứ tự, Intro / Outro), **Khung hình** (tỉ lệ 16:9 · 9:16 · 1:1 · 4:5, cỡ), **Tiếng**, **Màu &amp; Logo**. |
+| **1** | **Video** | Kéo thả clip hoặc cả thư mục vào bảng, đặt **số lần phát**; cần nhanh / chậm thì bôi đen dòng → **Tốc độ** (0.5x–4x). Có clip `loop…` thì bấm **Xếp clip ▾ › Xen kẽ clip nền…**; có nhiều clip Loop1, Loop2… thì **Xếp clip ▾ › Xếp lần lượt từng loop…**. Cài đặt nằm dưới trình phát: thẻ **Độ dài** (thứ tự, Intro / Outro), **Khung hình** (tỉ lệ 16:9 · 9:16 · 1:1 · 4:5, cỡ), **Tiếng**, **Màu &amp; Logo**. |
 | **2** | **Nhạc &amp; Nền** | Kéo thả bài nhạc — nhạc tự lặp theo độ dài video. Thêm tiếng mưa, chỉnh **Bảng trộn âm** (có nghe thử). |
 | **3** | **Xuất** | Bấm Phát ở **Trình phát** để xem thử, rồi chọn thư mục lưu → **Bắt đầu xuất**, hoặc **Thêm vào hàng đợi** để xuất nhiều video liền nhau. |
 
@@ -294,7 +294,7 @@ Các công cụ dưới đây nằm ở thanh bên → **Công cụ nhanh**, kh�
 
 **Tải video**: dán link → app tự đọc → tick video muốn lấy → **Tải N video**. Lần đầu bấm **Cài công cụ tải**. Cần bản cao hơn / video cần đăng nhập: **Đăng nhập…** ở cột Cài đặt tải.
 
-**Cắt & đổi tỉ lệ**: thêm video (hoặc cả thư mục) → chọn thẻ **Chia đoạn**, **Đổi tỉ lệ** hoặc **Xuất ảnh** → chọn cách làm → bấm nút chạy (**Bắt đầu chia** / **Đổi tỉ lệ N video** / **Bắt đầu xuất ảnh**).
+**Cắt & đổi tỉ lệ**: thêm video (hoặc cả thư mục) → chọn thẻ **Chia đoạn**, **Đổi tỉ lệ**, **Đổi tốc độ** hoặc **Xuất ảnh** → chọn cách làm → bấm nút chạy (**Bắt đầu chia** / **Đổi tỉ lệ N video** / **Đổi tốc độ N video** / **Bắt đầu xuất ảnh**). Đổi tốc độ: 0.5x–4x, giữ tiếng không đổi giọng hoặc tắt tiếng, file gốc giữ nguyên.
 
 **Lọc hình**: mở thư mục render có nhiều bản của từng cảnh (`1_TakeA`, `1_TakeB`…) → phím <kbd>1</kbd> / <kbd>2</kbd> giữ bản đẹp, bản xấu vào thư mục rác, <kbd>Ctrl</kbd>+<kbd>Z</kbd> lấy lại. **Dọn rác tạm** đưa rác vào Thùng rác Windows; ổ không có Thùng rác (USB, ổ mạng) thì app không dọn, để khỏi xoá hẳn file.
 

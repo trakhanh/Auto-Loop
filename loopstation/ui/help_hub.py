@@ -53,7 +53,14 @@ WHATS_NEW = (
      "Các đoạn đã cắt xong giữ nguyên ở thư mục cũ, lượt mới làm ở thư mục mới."),
 )
 # "Có gì mới" của bản sau (chưa phát hành, chưa hiện ở đâu) — đổi vào WHATS_NEW khi tăng APP_VERSION
-WHATS_NEW_NEXT = ()
+WHATS_NEW_NEXT = (
+    ("zap", "Tốc độ từng clip",
+     "Bôi đen dòng trong bảng clip rồi bấm Tốc độ: 0.5x đến 4x, thời lượng và khung xem trước đổi theo ngay. Giữ tiếng "
+     "không đổi giọng, hoặc tắt tiếng."),
+    ("folder", "Đổi tốc độ hàng loạt",
+     "Trang Cắt & đổi tỉ lệ có thêm thẻ Đổi tốc độ: kéo cả thư mục vào, mỗi video ra một bản nhanh hoặc chậm hơn, "
+     "file gốc giữ nguyên."),
+)
 SHORTCUTS = (("Space", "Phát / dừng"), ("F1", "Hướng dẫn"), ("Ctrl+S", "Lưu dự án"), ("Ctrl+Z", "Hoàn tác"),
              ("Ctrl+D", "Nhân bản dòng"), ("Ctrl+F", "Tìm"))
 

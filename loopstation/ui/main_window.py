@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from ..core import encoders, ffmpeg_tools, planner, power, probe, render, render_queue as rq, size_estimate, sysinfo, timeline
 from ..core import denoise, hwdec, updater
+from ..core import speed as speed_mod
 from ..core.ffmpeg_tools import CancelledError
 from ..core.project import PROJECT_EXT, ClipItem, Project, is_sample_file
 from ..core.render import RenderJob, clean_filename, default_output_name, output_path, strip_ext
@@ -47,12 +48,12 @@ AUTOSAVE_DELAY_MS = 3000
 SESSION_FLAG = "phien-dang-mo.txt"  # còn file này lúc mở app = lần trước app không đóng đúng cách
 HOME_PAGE = 5  # trang "Bắt đầu" trong self.stack
 DOWNLOAD_PAGE = 6  # trang "Tải video"
-CUT_PAGE = 7  # trang "Cắt & đổi tỉ lệ" (Chia đoạn + Đổi tỉ lệ + Xuất ảnh)
+CUT_PAGE = 7  # trang "Cắt & đổi tỉ lệ" (Chia đoạn + Đổi tỉ lệ + Đổi tốc độ + Xuất ảnh)
 QUEUE_PAGE = 8  # trang "Hàng đợi" (các video chờ xuất lần lượt)
 CULL_PAGE = 9  # trang "Lọc hình" (giữ bản đẹp, loại bản xấu theo cảnh)
 RENAME_PAGE = 10  # trang "Đổi tên hàng loạt"
 TOOL_PAGES = {DOWNLOAD_PAGE: "<b>Tải video</b> &nbsp;·&nbsp; YouTube, TikTok, Bilibili, X, Facebook, Instagram…",
-              CUT_PAGE: "<b>Cắt &amp; đổi tỉ lệ</b> &nbsp;·&nbsp; chia đoạn, đổi tỉ lệ hàng loạt, xuất ảnh",
+              CUT_PAGE: "<b>Cắt &amp; đổi tỉ lệ</b> &nbsp;·&nbsp; chia đoạn, đổi tỉ lệ, đổi tốc độ hàng loạt, xuất ảnh",
               CULL_PAGE: "<b>Lọc hình</b> &nbsp;·&nbsp; giữ bản đẹp, loại bản xấu theo từng cảnh — 1-vs-1, lưới",
               RENAME_PAGE: "<b>Đổi tên hàng loạt</b> &nbsp;·&nbsp; đánh số theo cảnh hoặc từng file, xem trước tên "
                            "mới"}  # không dùng dự án
@@ -257,9 +258,10 @@ class MainWindow(QMainWindow):
         cut_new = str(self.settings.value("new/cut_seen", "")) != "1"
         for key in ("cut", "frames"):
             self.home.cards[key].new_tag.setVisible(cut_new)
-        # thẻ Đổi tỉ lệ hàng loạt là tính năng mới riêng: MỚI tắt khi thẻ Đổi tỉ lệ được mở lần đầu (không theo cut_seen)
-        self.home.cards["reframe"].new_tag.setVisible(str(self.settings.value("new/reframe_seen", "")) != "1")
-        self.cut_page.tabs.currentIndexChanged.connect(lambda _i: self._reframe_seen())
+        # Đổi tỉ lệ, Đổi tốc độ hàng loạt là tính năng mới riêng: MỚI tắt khi thẻ đó được mở lần đầu (không theo cut_seen)
+        for key in ("reframe", "speed"):
+            self.home.cards[key].new_tag.setVisible(str(self.settings.value(f"new/{key}_seen", "")) != "1")
+        self.cut_page.tabs.currentIndexChanged.connect(lambda _i: self._cut_tab_seen())
         from .queue_page import QueuePage
         self.queue_page = QueuePage()  # trang riêng, không có trình phát bên cạnh (như Cài đặt)
         self.stack.addWidget(self.queue_page)  # chỉ số QUEUE_PAGE
@@ -1284,7 +1286,7 @@ class MainWindow(QMainWindow):
         elif index == CUT_PAGE:
             self._cut_seen()
             self.cut_page.shown()
-            self._reframe_seen()
+            self._cut_tab_seen()
         elif index == CULL_PAGE:
             self._cull_seen()
             self.cull_page.shown()
@@ -1319,9 +1321,9 @@ class MainWindow(QMainWindow):
             self.open_denoise()
         elif key == "download":
             self.go_to(DOWNLOAD_PAGE)
-        elif key in ("cut", "reframe", "frames"):
+        elif key in ("cut", "reframe", "speed", "frames"):
             self.go_to(CUT_PAGE)
-            self.cut_page.set_tab({"cut": "split", "reframe": "reframe", "frames": "frames"}[key])
+            self.cut_page.set_tab("split" if key == "cut" else key)
         elif key == "cull":
             self.go_to(CULL_PAGE)
         elif key == "rename":
@@ -1755,7 +1757,10 @@ class MainWindow(QMainWindow):
         self.music_tab.range_bar.set_blocks([(clip_names[c] if 0 <= c < len(clip_names) else f"Clip {c + 1}", a, b)
                                              for c, a, b in timeline.numbered_blocks(tl)])
         track_paths = [t.path for t in proj.music.tracks]
-        self.video_tab.timeline.set_timeline(tl if proj.video.clips else None, clip_names,
+        # khối trên dòng thời gian ghi luôn tốc độ: "loop · 2x"
+        block_names = [n + (f" · {speed_mod.label(tl.speeds[k])}" if k in tl.speeds else "")
+                       for k, n in enumerate(clip_names)]
+        self.video_tab.timeline.set_timeline(tl if proj.video.clips else None, block_names,
                                              [Path(t).stem for t in track_paths])
         if not proj.video.clips:
             self.export_tab.set_can_export(False)
@@ -2842,13 +2847,14 @@ class MainWindow(QMainWindow):
                 self.rename_tool_new.hide()
             self.home.cards["rename"].new_tag.hide()
 
-    def _reframe_seen(self) -> None:
-        """Thẻ Đổi tỉ lệ vừa hiện (từ thẻ trang chủ hoặc bấm thẻ trên trang Cắt): tắt chữ MỚI của thẻ trang chủ."""
-        if self.stack.currentIndex() != CUT_PAGE or self.cut_page.tab() != "reframe":
+    def _cut_tab_seen(self) -> None:
+        """Thẻ Đổi tỉ lệ / Đổi tốc độ vừa hiện (từ trang chủ hoặc bấm thẻ trên trang Cắt): tắt chữ MỚI ở trang chủ."""
+        key = self.cut_page.tab()
+        if self.stack.currentIndex() != CUT_PAGE or key not in ("reframe", "speed"):
             return
-        if str(self.settings.value("new/reframe_seen", "")) != "1":
-            self.settings.setValue("new/reframe_seen", "1")
-            self.home.cards["reframe"].new_tag.hide()
+        if str(self.settings.value(f"new/{key}_seen", "")) != "1":
+            self.settings.setValue(f"new/{key}_seen", "1")
+            self.home.cards[key].new_tag.hide()
 
     def _cut_counter(self, text: str) -> None:
         label = f"Cắt && đổi tỉ lệ ({text})" if text else "Cắt && đổi tỉ lệ"
@@ -3248,9 +3254,9 @@ class MainWindow(QMainWindow):
             if act == "video" and self.mode == "music_only":
                 self.set_mode("video_music")
             self.go_to(pages[act])
-        elif act == "reframe":  # trang Cắt & đổi tỉ lệ, mở sẵn thẻ Đổi tỉ lệ
+        elif act in ("reframe", "speed"):  # trang Cắt & đổi tỉ lệ, mở sẵn thẻ Đổi tỉ lệ / Đổi tốc độ
             self.go_to(CUT_PAGE)
-            self.cut_page.set_tab("reframe")
+            self.cut_page.set_tab(act)
         elif act == "mixer":
             self._open_mixer()
         elif act == "batch":
@@ -3344,7 +3350,7 @@ class MainWindow(QMainWindow):
             if info.is_image:
                 return vs.image_duration
             c = vs.clips[k] if 0 <= k < len(vs.clips) else None
-            return max(0.1, info.duration - (c.trim_start + c.trim_end if c else 0.0))
+            return speed_mod.play_length(info.duration, c) if c else max(0.1, info.duration)
 
         rows, order, t = [], [], 0.0
         for clip, n, rnd in plan.all_plays():
@@ -3605,9 +3611,11 @@ class MainWindow(QMainWindow):
         v = p.video
         # giữ nguyên đoạn cắt (bỏ đầu/bỏ cuối) để bản xem thử đúng như khi xuất
         v.clips = [ClipItem(path=cur.path, count=2, loop_xfade=cur.loop_xfade, next_xfade=cur.next_xfade,
-                            trim_start=cur.trim_start, trim_end=cur.trim_end)]
+                            trim_start=cur.trim_start, trim_end=cur.trim_end, speed=cur.speed,
+                            speed_mute=cur.speed_mute)]
         if nxt:
-            v.clips.append(ClipItem(path=nxt.path, count=1, trim_start=nxt.trim_start, trim_end=nxt.trim_end))
+            v.clips.append(ClipItem(path=nxt.path, count=1, trim_start=nxt.trim_start, trim_end=nxt.trim_end,
+                                    speed=nxt.speed, speed_mute=nxt.speed_mute))
         v.length_mode, v.order, v.fade_out, v.intro, v.outro = "manual", "list", 0.0, "", ""
         p.music.tracks, p.music.ambient = [], []
         p.export.tracklist = p.export.save_project_copy = p.export.markers = False

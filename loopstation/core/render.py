@@ -294,7 +294,7 @@ class RenderJob:
             def src_blocks_from(use: dict[int, str]) -> dict:
                 return dict(zip(uniq, _parallel(
                     uniq, lambda seg: video_build.source_audio_segment(
-                        self.runner, seg, use, tl.audible, tl.fps, vs.fade_out, tl.offsets, sgains), 4,
+                        self.runner, seg, use, tl.audible, tl.fps, vs.fade_out, tl.offsets, sgains, tl.speeds), 4,
                     lambda k: self.progress(W_VIDEO + W_SRC * k / len(uniq), "Đang tách tiếng gốc…"))))
             try:
                 src_blocks = src_blocks_from(paths)
@@ -713,7 +713,7 @@ class RenderJob:
             return video_build.encode_segment(
                 self.runner, seg, paths, tl.fps, tl.width, tl.height, vs.fit, encoder, ex.quality,
                 vs.fade_out, tl.offsets, getattr(self, "maxrate", 0), look, vs.look_bookends,
-                getattr(self, "strict_cap", False))
+                getattr(self, "strict_cap", False), tl.speeds)
 
         def step(done: int) -> None:
             self.progress(W_VIDEO * done / len(uniq), f"Đang chuẩn hoá {done + 1}/{len(uniq)} khối bằng {encoder}"

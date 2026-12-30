@@ -10,14 +10,15 @@ from pathlib import Path
 
 import shiboken6
 from PySide6.QtCore import QEvent, QTimer, QRegularExpression, QSettings, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFontMetrics, QIcon, QKeySequence, QPixmap, QRegularExpressionValidator, QShortcut
+from PySide6.QtGui import QColor, QCursor, QFontMetrics, QIcon, QKeySequence, QPixmap, QRegularExpressionValidator, QShortcut
 from PySide6.QtWidgets import (
     QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QFrame, QGroupBox, QHBoxLayout,
-    QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSlider,
-    QSpinBox, QTabWidget, QTextEdit, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QHeaderView, QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
+    QSizePolicy, QSlider, QSpinBox, QTabWidget, QTextEdit, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from ..core import seam as seam_mod
+from ..core import speed as speed_mod
 from ..core.probe import MediaInfo
 from ..core.project import ClipItem, VideoSettings, format_hms, is_sample_file, parse_hms
 from . import effects, icons, motion, theme
@@ -27,7 +28,7 @@ from .interleave_dialog import InterleaveDialog, has_base_candidate
 from .trim_dialog import MIN_KEEP, TrimDialog, clamp_trim, trim_text
 from .frame_panel import FIT_CHOICES, FramePanel
 
-COL_NAME, COL_INFO, COL_TRIM, COL_PLAYS, COL_STRETCH, COL_LOOPXF, COL_NEXTXF, COL_DUR, COL_MUSIC, COL_MARK = range(10)
+COL_NAME, COL_INFO, COL_TRIM, COL_PLAYS, COL_STRETCH, COL_LOOPXF, COL_NEXTXF, COL_DUR, COL_MUSIC, COL_MARK, COL_SPEED = range(11)
 # biểu tượng bấm được trên từng dòng (cột COL_MARK, đứng ngay sau ô tick): ghim · clip mở đầu
 PIN_TIP = "Ghim chỗ này khi trộn ngẫu nhiên: thứ tự trộn vẫn giữ clip ở đúng vị trí trong bảng. Ctrl+Z để hoàn tác"
 PIN_ONLY_SHUFFLE = "\n(chỉ có tác dụng khi Thứ tự clip là Ngẫu nhiên — thẻ Độ dài)"
@@ -214,7 +215,7 @@ class VideoTab(QWidget):
 
         # ----- bảng clip -----
         self.list = w.MediaList(["Clip", "Thông tin nguồn", "Đoạn lấy", "Số lần phát", "Tự giãn",
-                                 "Nối loop", "Sang clip", "Thời lượng", "Nhạc", ""])
+                                 "Nối loop", "Sang clip", "Thời lượng", "Nhạc", "", "Tốc độ"])
         theme.on_change(self.list, lambda _wd: self._refresh_rows())  # cột có màu nhấn (số lần phát…) đổi theo bộ màu
         self.list.setObjectName("clips")
         self.list.setIconSize(QSize(w.ThumbLoader.W, w.ThumbLoader.H))
@@ -229,6 +230,7 @@ class VideoTab(QWidget):
         self.list.setItemDelegateForColumn(COL_PLAYS, w.PlaysDelegate(self.list))
         self.list.setItemDelegateForColumn(COL_LOOPXF, w.XfadeDelegate(self.list))
         self.list.setItemDelegateForColumn(COL_NEXTXF, w.XfadeDelegate(self.list))
+        self.list.setItemDelegateForColumn(COL_SPEED, w.SpeedDelegate(self.list))
         # cột tên vẽ 2 dòng (tên + thông số) nên cột "Thông tin nguồn" riêng được ẩn đi cho rộng chỗ
         self.list.setItemDelegateForColumn(COL_NAME, w.TwoLineNameDelegate(self.list))
         self.list.setColumnHidden(COL_INFO, True)
@@ -238,7 +240,7 @@ class VideoTab(QWidget):
         hdr.setStretchLastSection(False)
         hdr.setMinimumSectionSize(56)
         hdr.setSectionResizeMode(COL_NAME, QHeaderView.ResizeMode.Stretch)
-        for col in (COL_TRIM, COL_PLAYS, COL_STRETCH, COL_LOOPXF, COL_NEXTXF, COL_DUR, COL_MUSIC):
+        for col in (COL_TRIM, COL_PLAYS, COL_STRETCH, COL_LOOPXF, COL_NEXTXF, COL_DUR, COL_MUSIC, COL_SPEED):
             hdr.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)  # luôn vừa chữ, không bị cắt
         hdr.setDefaultAlignment(Qt.AlignmentFlag.AlignCenter)
         head = self.list.headerItem()
@@ -249,11 +251,13 @@ class VideoTab(QWidget):
         head.setToolTip(COL_NAME, "Tên file và thông số của clip (độ phân giải · fps · thời lượng gốc)")
         head.setToolTip(COL_LOOPXF, "Crossfade giữa các lần loop của clip này. Cắt = nối thẳng")
         head.setToolTip(COL_NEXTXF, "Crossfade khi chuyển sang clip kế tiếp. Cắt = nối thẳng")
+        head.setToolTip(COL_SPEED, "Tốc độ phát của clip: 2x = nhanh gấp đôi, 0.5x = chậm một nửa. Bấm đúp để gõ số "
+                                   "bất kỳ từ 0.5 đến 4. Nhiều dòng một lúc: bôi đen rồi bấm nút Tốc độ dưới bảng")
         head.setToolTip(COL_MARK, "📌 Ghim chỗ này khi trộn ngẫu nhiên · ★ Clip mở đầu — bấm biểu tượng trên dòng để "
                                   "bật / tắt (đang bôi đen nhiều dòng: áp cho cả các dòng đó). Chuột phải vẫn có")
         head.setTextAlignment(COL_NAME, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         head.setTextAlignment(COL_TRIM, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        for col in (COL_PLAYS, COL_LOOPXF, COL_NEXTXF, COL_DUR):  # cột số: tiêu đề và giá trị cùng căn phải
+        for col in (COL_PLAYS, COL_LOOPXF, COL_NEXTXF, COL_DUR, COL_SPEED):  # cột số: tiêu đề và giá trị cùng căn phải
             head.setTextAlignment(col, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.list.itemChanged.connect(self._on_item_changed)
         self.list.changed.connect(self._emit)
@@ -268,10 +272,12 @@ class VideoTab(QWidget):
                                    lambda it: getattr(it.data(0, w.ROLE_DATA), "opener", 0) > 0, self._toggle_opener)
         self.list.set_marks(COL_MARK, [self._pin_mark, self._opener_mark])
         hdr.moveSection(hdr.visualIndex(COL_MARK), 1)  # ngay sau ô tick + tên clip
+        hdr.moveSection(hdr.visualIndex(COL_SPEED), hdr.visualIndex(COL_TRIM) + 1)  # cạnh Đoạn lấy, trước Số lần phát
         self.list.menu_extras = [("pin", "Ghim / bỏ ghim chỗ này khi trộn ngẫu nhiên", self._toggle_pin),
                                  ("to_start", "Đánh dấu / bỏ đánh dấu clip mở đầu (mỗi bản trộn một clip)",
                                   self._toggle_opener),
                                  ("scissors", "Chọn đoạn lấy (cắt đầu/cuối)…", self._open_trim),
+                                 ("zap", "Tốc độ phát (nhanh / chậm)…", self._speed_menu_for),
                                  ("copy", "Nhân bản dòng (Ctrl+D) — dùng lại clip này ở chỗ khác", self._duplicate),
                                  ("copy", "Chép các dòng đang chọn (Ctrl+C)", lambda _it: self._copy_rows()),
                                  ("file_plus", "Dán bên dưới (Ctrl+V)", lambda _it: self._paste_rows()),
@@ -397,10 +403,35 @@ class VideoTab(QWidget):
         cut_dialog.setIcon(icons.icon("scissors", 13))
         cut_dialog.setIconSize(QSize(13, 13))
         cut_dialog.clicked.connect(self._open_trim_selected)
+        # tốc độ phát: một nút mở danh sách mức hay dùng, chọn là áp luôn cho các dòng đang chọn
+        self.speed_menu = QMenu(self)
+        self.speed_menu.setToolTipsVisible(True)
+        notes = {0.5: "chậm một nửa · hình có thể hơi giật", 0.75: "chậm nhẹ · hình có thể hơi giật", 1.0: "tốc độ gốc",
+                 2.0: "nhanh gấp đôi", 4.0: "nhanh gấp 4"}
+        for v in speed_mod.STEPS:
+            act = self.speed_menu.addAction(speed_mod.label(v) + (f"   {notes[v]}" if v in notes else ""))
+            act.setData(v)
+            act.triggered.connect(lambda _=False, x=v: self._set_speed(x))
+        self.speed_other = self.speed_menu.addAction("Tốc độ khác…")
+        self.speed_other.triggered.connect(self._ask_speed)
+        self.speed_menu.addSeparator()
+        self.speed_sound = self.speed_menu.addAction("Giữ tiếng gốc (không đổi giọng)")
+        self.speed_sound.setCheckable(True)
+        self.speed_sound.setToolTip("Bật: tiếng của clip nhanh / chậm theo hình nhưng giọng không the thé hay trầm đi.\n"
+                                    "Tắt: clip đã đổi tốc độ sẽ im tiếng gốc. Nhạc nền không bị ảnh hưởng.")
+        self.speed_sound.triggered.connect(self._set_speed_sound)
+        self.speed_menu.aboutToShow.connect(self._sync_speed_menu)
+        self.speed_btn = QPushButton("Tốc độ")
+        self.speed_btn.setObjectName("pill")
+        self.speed_btn.setIcon(icons.icon("zap", 13))
+        self.speed_btn.setIconSize(QSize(13, 13))
+        self.speed_btn.clicked.connect(
+            lambda: self.speed_menu.exec(self.speed_btn.mapToGlobal(self.speed_btn.rect().bottomLeft())))
         # nút chỉ làm việc trên dòng đang chọn: chưa chọn thì mờ, chú thích nói lý do (xem _sync_sel_bar)
         self._sel_buttons: list[tuple[QPushButton, str]] = [
             (b_apply, "Gán số lần phát này cho các dòng đang chọn"),
             (cut_dialog, "Mở hộp thoại kéo chọn đoạn lấy, có ảnh khung đầu/cuối và xem thử"),
+            (self.speed_btn, "Phát nhanh / chậm các dòng đang chọn (0.5x–4x), giữ hoặc tắt tiếng gốc của clip"),
             (dup_btn, "(Ctrl+D) Tạo bản sao của các dòng đang chọn ngay bên dưới — dùng khi muốn phát lại clip đó ở chỗ "
                       "khác, ví dụ A 10 phút → B → A 10 phút"),
             (cut_apply, "Bỏ số giây này ở đầu và cuối của các clip đang chọn (chỉ lấy đoạn giữa)"),
@@ -439,7 +470,7 @@ class VideoTab(QWidget):
         r_loop = QHBoxLayout()  # Lặp
         r_loop.addWidget(QLabel("Số lần phát"))
         r_loop.addWidget(self.bulk)
-        for b in (self.bulk_drop, b_apply, cut_dialog, dup_btn, self.undo_btn):
+        for b in (self.bulk_drop, b_apply, self.speed_btn, cut_dialog, dup_btn, self.undo_btn):
             r_loop.addWidget(b)
         r_cut = QHBoxLayout()  # Cắt đoạn
         for wd in (QLabel("Cắt đoạn:"), QLabel("Bỏ đầu"), self.bulk_cut_start, QLabel("Bỏ cuối"), self.bulk_cut_end,
@@ -1080,7 +1111,8 @@ class VideoTab(QWidget):
                  else w.plays_text(c.plays_mode, c.count, c.min, c.max))
         it = self.list.new_item([Path(c.path).name, "", "", plays,
                                  "", "—" if single_play else w.xf_text(c.loop_xfade),
-                                 w.xf_text(c.next_xfade), "", ""], c.enabled)
+                                 w.xf_text(c.next_xfade), "", "", "",
+                                 "—" if info.is_image else speed_mod.label(c.speed)], c.enabled)
         it.setCheckState(COL_STRETCH, Qt.CheckState.Checked if c.stretch else Qt.CheckState.Unchecked)
         it.setData(COL_MUSIC, ROLE_MUSIC, (bool(c.music), c.music_start or ""))
         self._show_music_cell(it)
@@ -1094,7 +1126,7 @@ class VideoTab(QWidget):
         if first:
             self.thumbs.request([c.path])
         it.setTextAlignment(COL_TRIM, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        for col in (COL_PLAYS, COL_LOOPXF, COL_NEXTXF, COL_DUR):  # số: căn phải, chữ số đều nhau (tabular)
+        for col in (COL_PLAYS, COL_LOOPXF, COL_NEXTXF, COL_DUR, COL_SPEED):  # số: căn phải, chữ số đều nhau (tabular)
             it.setTextAlignment(col, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         return it
 
@@ -1106,7 +1138,8 @@ class VideoTab(QWidget):
         play_seconds = 0.0
         if mode == "duration":  # loop cho đủ thời lượng → ước tính số lần để hiển thị; số chính xác tính khi xuất
             play_seconds = float(lo)
-            est = self._estimate_loops(it, play_seconds, old, loop_xf)
+            now = replace(old, speed=speed_mod.parse(it.text(COL_SPEED)) or old.speed)  # vừa sửa ô Tốc độ: theo số mới
+            est = self._estimate_loops(it, play_seconds, now, loop_xf)
             lo = hi = est
         return ClipItem(path=old.path, enabled=it.checkState(0) == Qt.CheckState.Checked,
                         plays_mode=mode, count=lo if mode in ("fixed", "duration") else old.count, min=lo, max=hi,
@@ -1116,13 +1149,14 @@ class VideoTab(QWidget):
                         next_xfade=w.parse_xf(it.text(COL_NEXTXF)),
                         trim_start=old.trim_start, trim_end=old.trim_end,
                         music=self._music_of(it)[0], music_start=self._music_of(it)[1], pinned=old.pinned,
-                        opener=old.opener)
+                        opener=old.opener, speed=speed_mod.parse(it.text(COL_SPEED)) or old.speed,
+                        speed_mute=old.speed_mute)
 
     def _estimate_loops(self, it: QTreeWidgetItem, seconds: float, c: ClipItem, loop_xf: float) -> int:
         info: MediaInfo = it.data(0, w.ROLE_INFO)
         if info is None or not info.ok:
             return 1
-        d = self.image_dur.value() if info.is_image else max(MIN_KEEP, info.duration - c.trim_start - c.trim_end)
+        d = self.image_dur.value() if info.is_image else speed_mod.play_length(info.duration, c, MIN_KEEP)
         if seconds <= 0:
             return 0
         if seconds <= d:
@@ -1157,7 +1191,9 @@ class VideoTab(QWidget):
         c: ClipItem = it.data(0, w.ROLE_DATA)
         pos = self._pin_pos(it) if c.pinned else 0
         lead, n_lead = self._opener_pos(it) if c.opener > 0 else (0, 0)
+        speed = speed_mod.changed(c.speed) and not it.data(0, w.ROLE_INFO).is_image
         tag = (f"Ghim · vị trí {pos} · " if pos else "") + (f"Mở đầu · {lead}/{n_lead} · " if lead else "")
+        tag += (f"{speed_mod.label(c.speed)}{' · tắt tiếng' if c.speed_mute else ''} · " if speed else "")
         it.setData(COL_NAME, w.ROLE_SUB, tag + it.text(COL_INFO))
         it.setData(COL_NAME, w.ROLE_SUB_COLOR, theme.qcolor("warn_text") if tag else it.foreground(COL_INFO).color())
         tip = c.path + (f"\nGhim: khi trộn ngẫu nhiên clip này luôn phát ở vị trí {pos} (thứ {pos} trong các dòng "
@@ -1271,12 +1307,21 @@ class VideoTab(QWidget):
             it.setToolTip(COL_INFO, "\n".join(tips))
             # đoạn lấy: thời lượng hiệu dụng sau khi bỏ đầu/cuối
             trimmed = c.trim_start > 0 or c.trim_end > 0
-            d = max(min(MIN_KEEP, info.duration), info.duration - c.trim_start - c.trim_end)
+            d = speed_mod.play_length(info.duration, c, MIN_KEEP)
             it.setText(COL_TRIM, trim_text(info.duration, c.trim_start, c.trim_end))
             it.setForeground(COL_TRIM, theme.qcolor("text_disabled") if skipped else (
                 theme.qcolor("warn_text") if trimmed else theme.qcolor("text_muted")))
             it.setToolTip(COL_TRIM, (f"Bỏ {c.trim_start:g}s đầu, {c.trim_end:g}s cuối → mỗi lần phát dài {d:.1f}s. "
                                      if trimmed else "Lấy toàn bộ clip. ") + "Bấm đúp để chọn đoạn lấy.")
+
+        fast = speed_mod.changed(c.speed) and not info.is_image
+        it.setText(COL_SPEED, "—" if info.is_image else speed_mod.label(c.speed))
+        it.setForeground(COL_SPEED, theme.qcolor("text_disabled") if skipped or info.is_image else
+                         theme.qcolor("warn_text") if fast else theme.qcolor("text_muted"))
+        it.setToolTip(COL_SPEED, "Ảnh tĩnh: không có tốc độ" if info.is_image else
+                      (f"Phát {speed_mod.label(c.speed)}: mỗi lần phát dài {d:.1f}s"
+                       + (", tắt tiếng gốc" if c.speed_mute else ", giữ tiếng gốc") + ". " if fast else "Tốc độ gốc. ")
+                      + "Bấm đúp để đổi.")
 
         # Cảnh báo crossfade vượt d <= L/2 hoặc khoá ô nối vòng lặp khi chỉ phát <= 1 lần
         single_play = c.plays_mode == "fixed" and c.count <= 1
@@ -1511,7 +1556,7 @@ class VideoTab(QWidget):
         for it in rows:
             c: ClipItem = it.data(0, w.ROLE_DATA)
             info: MediaInfo = it.data(0, w.ROLE_INFO)
-            d = max(0.2, info.duration - c.trim_start - c.trim_end)
+            d = max(0.2, speed_mod.play_length(info.duration, c, MIN_KEEP))
             c.loop_xfade = min(1.0, round(d * 0.45, 1))
             it.setData(0, w.ROLE_DATA, c)
             it.setText(COL_LOOPXF, w.xf_text(c.loop_xfade))
@@ -1591,18 +1636,19 @@ class VideoTab(QWidget):
 
     def _fit_cols(self) -> None:
         """Narrow table (big fonts / small window): the name column keeps ~16 readable characters; the least
-        important columns (Sang clip, Đoạn lấy, Nối loop) hide until it fits. Their values stay in the cell tooltips."""
+        important columns (Tốc độ, Sang clip, Đoạn lấy, Nối loop) hide until it fits. Their values stay in the cell
+        tooltips; a changed speed is also written under the clip name."""
         lst, fm = self.list, self.list.fontMetrics()
         need = fm.horizontalAdvance("0") * 18 + w.ThumbLoader.W + 44
-        shown = [c for c in (COL_PLAYS, COL_DUR, COL_TRIM, COL_LOOPXF, COL_NEXTXF)]
+        shown = [c for c in (COL_PLAYS, COL_DUR, COL_TRIM, COL_LOOPXF, COL_NEXTXF, COL_SPEED)]
         if not lst.isColumnHidden(COL_MUSIC):
             shown.append(COL_MUSIC)
-        for c in (COL_NEXTXF, COL_TRIM, COL_LOOPXF):
+        for c in (COL_SPEED, COL_NEXTXF, COL_TRIM, COL_LOOPXF):
             lst.setColumnHidden(c, False)
         sizes = {c: max(lst.header().sectionSizeHint(c), lst.sizeHintForColumn(c) + 16) for c in shown}
         free = lst.viewport().width() - sum(sizes.values()) - lst.columnWidth(COL_MARK)
         hide = []
-        for c in (COL_NEXTXF, COL_TRIM, COL_LOOPXF):
+        for c in (COL_SPEED, COL_NEXTXF, COL_TRIM, COL_LOOPXF):
             if free >= need:
                 break
             free += sizes[c]
@@ -1689,6 +1735,72 @@ class VideoTab(QWidget):
             it.setData(0, w.ROLE_DATA, c)
         self._refresh_rows()
         self.list.blockSignals(False)
+        self._emit(step=True)
+
+    # ---------- tốc độ phát ----------
+    def _speed_rows(self) -> list[QTreeWidgetItem]:
+        """Các dòng video đang chọn (ảnh tĩnh / file lỗi không có tốc độ)."""
+        return [it for it in self.list.selectedItems()
+                if it.data(0, w.ROLE_INFO).ok and not it.data(0, w.ROLE_INFO).is_image]
+
+    def _speed_menu_for(self, it: QTreeWidgetItem) -> None:
+        """Chuột phải một dòng: danh sách tốc độ cho dòng đó (hoặc cả các dòng đang bôi đen)."""
+        if not it.isSelected():
+            self.list.clearSelection()
+            it.setSelected(True)
+        self.speed_menu.exec(QCursor.pos())
+
+    def _sync_speed_menu(self) -> None:
+        rows = [it.data(0, w.ROLE_DATA) for it in self._speed_rows()]
+        for act in self.speed_menu.actions():
+            if act.data() is not None:
+                act.setEnabled(bool(rows))
+        self.speed_other.setEnabled(bool(rows))
+        self.speed_sound.setEnabled(bool(rows))
+        self.speed_sound.setChecked(not rows or not all(c.speed_mute for c in rows))
+
+    def _ask_speed(self) -> None:
+        rows = self._speed_rows()
+        if not rows:
+            return
+        value, ok = QInputDialog.getDouble(self, "Tốc độ khác", f"Tốc độ cho {len(rows)} clip (0.5 đến 4):",
+                                           rows[0].data(0, w.ROLE_DATA).speed, speed_mod.MIN, speed_mod.MAX, 2)
+        if ok:
+            self._set_speed(value)
+
+    def _set_speed(self, value: float) -> None:
+        """Phát nhanh / chậm các dòng đang chọn (một bước Hoàn tác)."""
+        if not self._selected_or_warn():
+            return
+        rows = self._speed_rows()
+        if not rows:
+            self.status.setText("Ảnh tĩnh không có tốc độ — thời lượng ảnh chỉnh ở thẻ Khung hình.")
+            return
+        value = speed_mod.clamp(value)
+        self.list.blockSignals(True)
+        for it in rows:
+            it.setText(COL_SPEED, speed_mod.label(value))
+        self._refresh_rows()
+        self.list.blockSignals(False)
+        what = "về tốc độ gốc" if not speed_mod.changed(value) else f"phát {speed_mod.label(value)}"
+        slow = " Phát chậm thì khung hình được lặp lại nên chuyển động có thể hơi giật." if value < 1 else ""
+        self.status.setText(f"{len(rows)} clip {what} — Ctrl+Z để hoàn tác.{slow}")
+        self._emit(step=True)
+
+    def _set_speed_sound(self, keep: bool) -> None:
+        """Giữ / tắt tiếng gốc của các dòng đang chọn khi đã đổi tốc độ."""
+        rows = self._speed_rows()
+        if not rows:
+            return
+        self.list.blockSignals(True)
+        for it in rows:
+            c: ClipItem = it.data(0, w.ROLE_DATA)
+            c.speed_mute = not keep
+            it.setData(0, w.ROLE_DATA, c)
+        self._refresh_rows()
+        self.list.blockSignals(False)
+        self.status.setText(f"{len(rows)} clip: " + ("giữ tiếng gốc khi đổi tốc độ, giọng không đổi." if keep else
+                                                     "tắt tiếng gốc khi đã đổi tốc độ."))
         self._emit(step=True)
 
     # ---------- nhân bản dòng ----------
@@ -2108,7 +2220,7 @@ class VideoTab(QWidget):
             infos.setdefault(key, info)
             if key not in durations and info is not None and info.ok:
                 durations[key] = (self.image_dur.value() if info.is_image
-                                  else max(MIN_KEEP, info.duration - c.trim_start - c.trim_end))
+                                  else speed_mod.play_length(info.duration, c, MIN_KEEP))
         dlg = InterleaveDialog(clips, durations, self.settings, self)
         result = dlg.result_clips if dlg.exec() else None
         w.dispose(dlg)
@@ -2135,7 +2247,7 @@ class VideoTab(QWidget):
             infos.setdefault(key, info)
             if key not in durations and info is not None and info.ok:
                 durations[key] = (self.image_dur.value() if info.is_image
-                                  else max(MIN_KEEP, info.duration - c.trim_start - c.trim_end))
+                                  else speed_mod.play_length(info.duration, c, MIN_KEEP))
         return clips, infos, durations
 
     def _open_sequence(self) -> None:

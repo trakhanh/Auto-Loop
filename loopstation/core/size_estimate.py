@@ -63,18 +63,20 @@ class Estimate:
 
 
 def _sample(runner: ft.Runner, path: str, is_image: bool, start: float, dur: float, fps: Fraction, w: int, h: int,
-            fit: str, encoder: str, quality: str, maxrate: int, gop: int, strict: bool = False) -> tuple[float, float]:
+            fit: str, encoder: str, quality: str, maxrate: int, gop: int, strict: bool = False,
+            speed: float = 1.0) -> tuple[float, float]:
     """Mã hoá thử → (bit của 1 khung gốc I-frame, bit trung bình của 1 khung thường)."""
     n = max(1, round(dur * float(fps)))
     key = vb._key("est3", vb._file_id(path), f"{start:.2f}", n, fps, w, h, fit, encoder, quality, maxrate, gop,
-                  *(["strict"] if strict and maxrate else []), *vb.color_key(path))
+                  *(["strict"] if strict and maxrate else []), *vb.color_key(path),
+                  *([f"sp{speed:g}"] if speed != 1.0 else []))
     with _lock:
         if key in _cache:
             return _cache[key]
     out = ft.cache_dir("estimate") / f"{key}.mp4"
     seek = [] if is_image else ["-ss", f"{start:.3f}"]
     args = ["-v", "error", *seek, *vb._input(path, fps), "-map", "0:v:0",
-            "-vf", f"{vb._norm(fit, w, h, fps, '', path)},format={encoders.pix_fmt(encoder)}", *vb.COLOR_TAGS,
+            "-vf", f"{vb._norm(fit, w, h, fps, '', path, speed)},format={encoders.pix_fmt(encoder)}", *vb.COLOR_TAGS,
             "-frames:v", str(n), *encoders.encoder_args(encoder, quality, gop, maxrate, strict),
             "-an", "-sn", "-dn", "-f", "mp4", str(out)]
     try:
@@ -129,10 +131,11 @@ def estimate(project, tl, available: dict[str, list[str]], group: Group | None =
         info = tl.clip_infos[clip]
         used = tl.frames[clip] / float(tl.fps)
         sdur = min(SAMPLE_SECONDS, used)
-        start = tl.offsets.get(clip, 0) / float(tl.fps) + max(0.0, (used - sdur) / 2)
+        sp = tl.speeds.get(clip, 1.0)  # `start`: giây trong clip gốc
+        start = (tl.offsets.get(clip, 0) / float(tl.fps) + max(0.0, (used - sdur) / 2)) * sp
         try:
             return clip, _sample(group.runner(), info.path, info.is_image, start, sdur, tl.fps, tl.width,
-                                 tl.height, vs.fit, encoder, ex.quality, maxrate, gop, strict), True
+                                 tl.height, vs.fit, encoder, ex.quality, maxrate, gop, strict, sp), True
         except ft.CancelledError:
             raise
         except Exception:  # noqa: BLE001 — encoder lỗi: đoán theo bitrate file nguồn
@@ -144,7 +147,7 @@ def estimate(project, tl, available: dict[str, list[str]], group: Group | None =
 
     # cùng file + cùng đoạn cắt (clip nền xuất hiện ở nhiều dòng) chỉ đo một lần
     def ukey(c: int) -> tuple:
-        return os.path.normcase(tl.clip_infos[c].path), tl.offsets.get(c, 0), tl.frames[c]
+        return os.path.normcase(tl.clip_infos[c].path), tl.offsets.get(c, 0), tl.frames[c], tl.speeds.get(c, 1.0)
 
     same: dict[tuple, list[int]] = {}
     weight: dict[tuple, float] = {}

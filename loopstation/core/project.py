@@ -6,6 +6,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import speed as speed_mod
+
 PROJECT_VERSION = 1
 PROJECT_EXT = ".lsproj"
 
@@ -36,6 +38,8 @@ class ClipItem:
     music: bool = True  # có phát nhạc nền trong lúc clip này chạy (bỏ tick: nhạc ngừng, tới clip có tick thì sang bài kế)
     music_start: str = ""  # tới clip này thì phát bài này (đường dẫn) từ đầu, rồi tiếp playlist; "" = tiếp tục playlist
     pinned: bool = False  # trộn ngẫu nhiên: giữ đúng chỗ dòng này trong bảng (vị trí trong các dòng bật)
+    speed: float = 1.0  # tốc độ phát 0.5–4 (2 = nhanh gấp đôi); đoạn lấy vẫn tính theo giây của clip gốc
+    speed_mute: bool = False  # đã đổi tốc độ thì tắt tiếng gốc của clip này (False = giữ tiếng, giữ cao độ giọng)
     opener: int = 0  # clip mở đầu: > 0 = thứ tự đánh dấu (1 = A, 2 = B…) — nhiều bản trộn, mỗi bản mở đầu một clip
 
 
@@ -210,6 +214,8 @@ class Project:
                         "music_start": p(c.music_start) if c.music_start else "",
                         **({"pinned": True} if c.pinned else {}),
                         **({"opener": c.opener} if c.opener > 0 else {}),
+                        **({"speed": c.speed} if speed_mod.changed(c.speed) else {}),
+                        **({"speed_mute": True} if c.speed_mute else {}),
                     }
                     for c in v.clips
                 ],
@@ -319,7 +325,9 @@ class Project:
                          music=bool(cd.get("music", True)),
                          music_start=p(cd["music_start"]) if cd.get("music_start") else "",
                          pinned=bool(cd.get("pinned", False)),
-                         opener=max(0, int(cd.get("opener", 0) or 0)))
+                         opener=max(0, int(cd.get("opener", 0) or 0)),
+                         speed=speed_mod.clamp(cd.get("speed", 1.0)),
+                         speed_mute=bool(cd.get("speed_mute", False)))
             if plays.get("mode") == "random":
                 c.plays_mode = "random"
                 c.min = int(plays.get("min", 1))

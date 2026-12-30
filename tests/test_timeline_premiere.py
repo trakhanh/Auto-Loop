@@ -93,7 +93,10 @@ def _mouse(bar, kind, x, y, button=None, mods=None):
 
 
 def _settle(app, bar):
-    pump(app, 0.4)  # hết hiệu ứng zoom / trượt
+    pump(app, 0.4)
+    t = time.time()
+    while bar._zoom_running() and time.time() - t < 5:  # máy đang bận: chờ hiệu ứng zoom / trượt xong hẳn
+        pump(app, 0.05)
 
 
 # ---------------- zoom / trượt ----------------

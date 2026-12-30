@@ -381,3 +381,71 @@ def test_reframe_twice_no_overwrite(media, tmp_path):
     out = tmp_path / "out"
     r1, r2 = run_reframe(src, out), run_reframe(src, out)
     assert r1.files[0].name == "a 1x1.mp4" and r2.files[0].name == "a 1x1 (2).mp4"
+
+
+# ---------- đổi tốc độ cả video ----------
+def run_speed(src, out, speed=2.0, mute=False, root=None):
+    from loopstation.core import cutter, ffmpeg_tools, probe
+    info = probe.probe(str(src))
+    return cutter.speed_video(ffmpeg_tools.Runner(), str(src), info, cutter.SpeedSettings(speed, mute), out, "libx264",
+                              root=root)
+
+
+def test_speed_fast_and_slow(media, tmp_path):
+    from loopstation.core import probe
+    src = tmp_path / "goc.mp4"
+    _make(src, "320x180", secs=4)
+    before = src.read_bytes()
+    for speed, name, secs in ((2.0, "goc 2x.mp4", 2.0), (0.5, "goc 0.5x.mp4", 8.0), (4.0, "goc 4x.mp4", 1.0)):
+        r = run_speed(src, tmp_path / "out", speed)
+        assert not r.errors and [f.name for f in r.files] == [name]
+        i = probe.probe(str(r.files[0]))
+        assert abs(i.duration - secs) < 0.15 and i.has_audio
+        assert (i.width, i.height, float(i.fps), i.vcodec) == (320, 180, 25.0, "h264")
+    assert src.read_bytes() == before  # file gốc không đổi
+
+
+def test_speed_mute_drops_sound(media, tmp_path):
+    from loopstation.core import probe
+    src = tmp_path / "goc.mp4"
+    _make(src, "320x180")
+    assert not probe.probe(str(run_speed(src, tmp_path / "out", 2.0, mute=True).files[0])).has_audio
+
+
+def test_speed_no_audio_and_odd_size(media, tmp_path):
+    """Video không tiếng và cạnh lẻ (quay màn hình) vẫn ra file."""
+    from loopstation.core import ffmpeg_tools, probe
+    src = tmp_path / "le.mkv"
+    assert ffmpeg_tools.run([ffmpeg_tools.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i",
+                             "testsrc=size=321x181:rate=25:duration=2", "-c:v", "ffv1", str(src)]).returncode == 0
+    r = run_speed(src, tmp_path / "out", 1.5)
+    i = probe.probe(str(r.files[0]))
+    assert not r.errors and (i.width, i.height) == (320, 180) and not i.has_audio
+
+
+def test_speed_never_overwrites_and_keeps_tree(media, tmp_path):
+    root = tmp_path / "nguon"
+    (root / "con").mkdir(parents=True)
+    src = root / "con" / "a.mp4"
+    _make(src, "320x180")
+    out = tmp_path / "out"
+    r1, r2 = (run_speed(src, out, 1.25, root=str(root)) for _ in range(2))
+    assert r1.files[0] == out / "nguon" / "con" / "a 1.25x.mp4" and r2.files[0].name == "a 1.25x (2).mp4"
+
+
+def test_speed_card_fails_then_cpu(media, tmp_path, monkeypatch):
+    """Card không mã hoá được → tự làm lại bằng CPU, không báo lỗi."""
+    from loopstation.core import cutter, ffmpeg_tools, probe
+    src = tmp_path / "a.mp4"
+    _make(src, "320x180")
+    real, used = ffmpeg_tools.Runner.ffmpeg, []
+
+    def fake(self, args, **k):
+        used.append("libx264" in args)
+        if not used[-1]:
+            raise ffmpeg_tools.FFmpegError("card hỏng")
+        return real(self, args, **k)
+    monkeypatch.setattr(ffmpeg_tools.Runner, "ffmpeg", fake)
+    r = cutter.speed_video(ffmpeg_tools.Runner(), str(src), probe.probe(str(src)), cutter.SpeedSettings(2.0),
+                           tmp_path / "out", "h264_nvenc")
+    assert used == [False, True] and not r.errors and r.files[0].is_file()
