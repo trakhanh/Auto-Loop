@@ -35,6 +35,9 @@ FIRST_STEPS = (
 )
 # "Có gì mới" của bản đang chạy — hiện ở đầu trang Tổng quan (sửa cùng lúc với APP_VERSION khi ra bản mới)
 WHATS_NEW = (
+    ("edit", "Sửa ô số bị mất chữ",
+     "Nháy đúp ô Tốc độ, Nối loop, Sang clip trong bảng clip là thấy số đang gõ. Các ô giây và âm lượng rộng theo cỡ "
+     "chữ, để chữ lớn không bị cắt."),
     ("zap", "Tốc độ từng clip",
      "Bôi đen dòng trong bảng clip rồi bấm Tốc độ: 0.5x đến 4x, thời lượng và khung xem trước đổi theo ngay. Giữ tiếng "
      "không đổi giọng, hoặc tắt tiếng."),

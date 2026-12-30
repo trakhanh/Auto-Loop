@@ -6,7 +6,7 @@
 
 **Ghép và loop clip + nhạc thành video YouTube dài hàng giờ — tải video từ YouTube, TikTok, Douyin, Bilibili…, chia đoạn, xuất ảnh — xem trước ngay trong app, xuất nhanh bằng card đồ hoạ.**
 
-<sub>By Khánh Trà · Ứng dụng Windows · Giao diện tiếng Việt · Bản mới nhất: <b>2.2.0</b></sub>
+<sub>By Khánh Trà · Ứng dụng Windows · Giao diện tiếng Việt · Bản mới nhất: <b>2.2.1</b></sub>
 
 <br>
 
@@ -35,6 +35,8 @@
 
 ## Có gì mới ở 2.0
 
+> **2.2.1** · Sửa lỗi <b>ô số mất chữ</b>: nháy đúp ô Tốc độ, Nối loop, Sang clip trong bảng clip (và ô Phát, Xuất hiện ở Xen kẽ clip nền) là thấy số đang gõ. Các ô giây, âm lượng, xuất ảnh rộng theo cỡ chữ, để chữ lớn không bị cắt.
+>
 > **2.2.0** · <b>Chuẩn hoá video</b> trước khi phát live: đưa cả thư mục video về cùng một chuẩn (4K AV1, H.265…), video đã đúng thì chép nguyên, xong app kiểm tra lại; chọn được thư mục trong ổ G: của Google Drive. <b>Đổi tốc độ</b> 0.5x–4x: từng clip trong Ghép video, hoặc hàng loạt cả thư mục ở Cắt & đổi tỉ lệ.
 >
 > **2.1.1** · Bản sửa lỗi, <b>giữ an toàn file của bạn</b>: hàng đợi không ghi đè video đã xuất (tự lưu tên khác và báo), không cho xuất đè clip / nhạc gốc, Ctrl+S không ghi nhầm dự án đang mở. Tải video: tải đoạn hoặc MP3 / M4A không đụng video đã tải, đăng nhập trong app dùng được ngay. Đổi tên và Lọc hình: giữ đúng thứ tự cảnh, không mất ghi chú, hoàn tác chắc hơn. Clip máy quay DV / HDV không còn bị bóp ngang.

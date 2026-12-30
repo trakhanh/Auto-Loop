@@ -19,7 +19,7 @@ from ..core import ffmpeg_tools as ft
 
 APP_NAME = "KT Loop Station"
 AUTHOR = "By Khánh Trà"
-APP_VERSION = "2.2.0"
+APP_VERSION = "2.2.1"
 # nơi lưu cài đặt (registry); KTLS_SETTINGS_ORG dùng cho test để không đụng cài đặt thật
 SETTINGS_ORG = os.environ.get("KTLS_SETTINGS_ORG", "KTLoopStation")
 
@@ -666,6 +666,8 @@ QComboBox QAbstractItemView::item {{ min-height: 26px; padding: 2px 10px; border
 QComboBox QAbstractItemView::item:selected {{ background: {rgba(t['accent'], 0.28)}; color: {t['text']}; }}
 
 QSpinBox, QDoubleSpinBox {{ padding-right: 20px; }}
+QSpinBox#cellEdit, QDoubleSpinBox#cellEdit {{ padding: 0px 2px 0px 4px; min-height: 0px; }}  /* ô sửa trong bảng: gọn */
+QLineEdit#cellEdit {{ padding: 0px 4px; min-height: 0px; }}
 QSpinBox#timeBox {{ padding: 4px 2px; }}  /* ô giờ / phút / giây: không mũi tên, số căn giữa */
 QSpinBox::up-button, QDoubleSpinBox::up-button {{ subcontrol-origin: border; subcontrol-position: top right;
     width: 18px; border: none; border-top-right-radius: {R['md']}px; background: transparent; }}

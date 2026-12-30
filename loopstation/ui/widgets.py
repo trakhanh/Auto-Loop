@@ -19,7 +19,8 @@ from PySide6.QtWidgets import (
     QApplication, QAbstractScrollArea, QAbstractSlider, QAbstractSpinBox, QComboBox, QFrame, QGraphicsOpacityEffect,
     QHeaderView, QLayout, QMenu, QMessageBox, QScrollArea, QScrollBar, QSizePolicy, QStackedWidget,
     QAbstractItemView, QCheckBox, QFileDialog, QHBoxLayout, QLineEdit, QPushButton,
-    QDoubleSpinBox, QLabel, QSpinBox, QStyle, QStyledItemDelegate, QStyleOptionButton, QStylePainter, QTreeWidget, QTreeWidgetItem, QWidget,
+    QDoubleSpinBox, QLabel, QSpinBox, QStyle, QStyledItemDelegate, QStyleOptionButton, QStyleOptionFrame,
+    QStyleOptionSpinBox, QStylePainter, QTreeWidget, QTreeWidgetItem, QWidget,
 )
 
 from ..core import ffmpeg_tools as ft
@@ -293,13 +294,52 @@ class MarkDelegate(QStyledItemDelegate):
         return True
 
 
-class SpinDelegate(QStyledItemDelegate):
+class CellDelegate(QStyledItemDelegate):
+    """Ô sửa ngay trong bảng: kiểu gọn (`#cellEdit` trong theme) và luôn đủ rộng để thấy số đang gõ. Cột hẹp hơn thì ô
+    sửa nới ra đè tạm lên cột bên cạnh, không thò khỏi bảng — trước đây chỉ còn hai mũi tên, không thấy số."""
+    SAMPLE = "100-200"  # chữ dài hay gõ trong ô chữ tự do (Số lần phát)
+
+    @staticmethod
+    def cell(editor):
+        editor.setObjectName("cellEdit")
+        return editor
+
+    def _need(self, editor) -> int:
+        editor.ensurePolished()
+        if isinstance(editor, QAbstractSpinBox):
+            sb = QStyleOptionSpinBox()
+            editor.initStyleOption(sb)
+            sb.rect = QRect(0, 0, 400, 40)
+            field = editor.style().subControlRect(QStyle.ComplexControl.CC_SpinBox, sb,
+                                                  QStyle.SubControl.SC_SpinBoxEditField, editor)
+            texts = [editor.prefix() + editor.textFromValue(v) + editor.suffix()
+                     for v in (editor.minimum(), editor.maximum())] + [editor.specialValueText()]
+            # viền + lề + hai mũi tên, rồi tới số dài nhất trong khoảng (sizeHint của Qt rộng gần gấp đôi)
+            return 400 - field.width() + max(map(editor.lineEdit().fontMetrics().horizontalAdvance, texts)) + 6
+        fm, opt = editor.fontMetrics(), QStyleOptionFrame()
+        opt.initFrom(editor)
+        text = max(editor.text(), self.SAMPLE, key=fm.horizontalAdvance)
+        return editor.style().sizeFromContents(QStyle.ContentsType.CT_LineEdit, opt,
+                                               QSize(fm.horizontalAdvance(text) + 6, fm.height()), editor).width()
+
+    def updateEditorGeometry(self, editor, option, index):  # noqa: N802
+        super().updateEditorGeometry(editor, option, index)
+        need = self._need(editor)
+        if editor.width() >= need:
+            return
+        r = QRect(option.rect)
+        r.setWidth(max(r.width(), need))
+        r.moveLeft(max(0, min(r.left(), editor.parentWidget().width() - r.width())))
+        editor.setGeometry(r)
+
+
+class SpinDelegate(CellDelegate):
     def __init__(self, lo: int, hi: int, parent=None):
         super().__init__(parent)
         self.lo, self.hi = lo, hi
 
     def createEditor(self, parent, option, index):  # noqa: N802
-        sb = QSpinBox(parent)
+        sb = self.cell(QSpinBox(parent))
         sb.setRange(self.lo, self.hi)
         return sb
 
@@ -327,6 +367,12 @@ def parse_xf(text: str) -> float:
         return 0.0
 
 
+def fit_spin(spin) -> None:
+    """Ô số rộng vừa đúng số dài nhất của nó, theo cỡ chữ đang dùng (không giãn, không cố định số px: chữ lớn là mất
+    số)."""
+    spin.setSizePolicy(QSizePolicy.Policy.Fixed, spin.sizePolicy().verticalPolicy())
+
+
 def xf_spin(parent=None) -> QDoubleSpinBox:
     sb = QDoubleSpinBox(parent)
     sb.setRange(0, 10)
@@ -337,13 +383,13 @@ def xf_spin(parent=None) -> QDoubleSpinBox:
     return sb
 
 
-class XfadeDelegate(QStyledItemDelegate):
+class XfadeDelegate(CellDelegate):
     """Ô crossfade: 0 = cắt thẳng, hoặc số giây hoà hình. Không cho sửa khi ô đang bị bỏ qua ('—')."""
 
     def createEditor(self, parent, option, index):  # noqa: N802
         if str(index.data() or "").strip() in ("—", "-"):
             return None
-        return xf_spin(parent)
+        return self.cell(xf_spin(parent))
 
     def setEditorData(self, editor, index):  # noqa: N802
         editor.setValue(parse_xf(str(index.data())))
@@ -354,13 +400,13 @@ class XfadeDelegate(QStyledItemDelegate):
         model.setData(index, xf_text(editor.value()))
 
 
-class SpeedDelegate(QStyledItemDelegate):
+class SpeedDelegate(CellDelegate):
     """Ô Tốc độ của clip: 0.5x–4x, gõ số bất kỳ trong khoảng. Ảnh tĩnh ('—') không sửa."""
 
     def createEditor(self, parent, option, index):  # noqa: N802
         if speed_mod.parse(str(index.data() or "")) is None:
             return None
-        sb = QDoubleSpinBox(parent)
+        sb = self.cell(QDoubleSpinBox(parent))
         sb.setRange(speed_mod.MIN, speed_mod.MAX)
         sb.setSingleStep(0.25)
         sb.setDecimals(2)
@@ -559,11 +605,11 @@ class DurationEdit(QWidget):
         self.set_seconds(total)  # hiện lại đã quy đổi (90 phút → 1 giờ 30 phút)
 
 
-class PlaysDelegate(QStyledItemDelegate):
+class PlaysDelegate(CellDelegate):
     """Ô 'Số lần phát': nhập 70 (cố định) hoặc 50-80 (ngẫu nhiên)."""
 
     def createEditor(self, parent, option, index):  # noqa: N802
-        ed = QLineEdit(parent)
+        ed = self.cell(QLineEdit(parent))
         ed.setValidator(QRegularExpressionValidator(PLAYS_RE, ed))
         return ed
 

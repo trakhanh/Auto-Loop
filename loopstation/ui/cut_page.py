@@ -410,7 +410,7 @@ class CutPage(QWidget):
         self.mode_radio: dict[str, QRadioButton] = {}
         self.parts_spin = QSpinBox()
         self.parts_spin.setRange(2, 999)
-        self.parts_spin.setMaximumWidth(theme.px(96))
+        w.fit_spin(self.parts_spin)
         self.parts_spin.valueChanged.connect(self._settings_changed)
         self.fixed_edit = self._time_edit("Độ dài mỗi đoạn (giờ:phút:giây)")
         self.rmin_edit = self._time_edit("Ngắn nhất")
@@ -597,12 +597,11 @@ class CutPage(QWidget):
             self.frame_group.addButton(r)
             self.frame_radio[key] = r
             r.toggled.connect(self._settings_changed)
-            spins[key].setMaximumWidth(theme.px(96))
             spins[key].setToolTip(tip)
             spins[key].valueChanged.connect(self._settings_changed)
             g.addWidget(r, i, 0)
             g.addWidget(spins[key], i, 1)
-        g.setColumnStretch(1, 1)
+        g.setColumnStretch(0, 1)  # cột ô số rộng theo số dài nhất → 4 ô bằng nhau, chữ lớn vẫn hiện đủ
         v.addLayout(g)
         self.frames_estimate = QLabel("")
         self.frames_estimate.setObjectName("muted")
