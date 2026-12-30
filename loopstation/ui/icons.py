@@ -191,6 +191,11 @@ _PATHS: dict[str, str] = {
         '<rect x="2" y="5" width="9" height="14" rx="2"/><rect x="13" y="5" width="9" height="14" rx="2"/>'
         '<polyline points="4.2 12.2 6.2 14.2 9 10"/>'
     ),
+    # sóng phát (Chuẩn hoá video trước khi phát live)
+    "live": (
+        '<circle cx="12" cy="12" r="2.6"/><path d="M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4"/>'
+        '<path d="M4.9 19.1a10 10 0 0 1 0-14.2M19.1 4.9a10 10 0 0 1 0 14.2"/>'
+    ),
     # ô tên + con trỏ gõ chữ (Đổi tên hàng loạt)
     "rename": (
         '<rect x="2" y="7" width="15" height="10" rx="2"/>'

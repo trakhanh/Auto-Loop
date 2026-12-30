@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Callable
 
 CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
+BELOW_NORMAL = 0x00004000 if os.name == "nt" else 0  # nhường CPU cho việc khác của người dùng
 
 
 class CancelledError(Exception):
@@ -320,7 +321,9 @@ def run(args: list[str], timeout: float | None = None) -> subprocess.CompletedPr
 class Runner:
     """Chạy ffmpeg có thể huỷ, đọc tiến trình từ `-progress pipe:1`."""
 
-    def __init__(self) -> None:
+    def __init__(self, low_priority: bool = False) -> None:
+        """`low_priority`: chạy ở mức ưu tiên thấp (việc hàng giờ chạy nền, máy vẫn dùng được)."""
+        self._flags = CREATE_NO_WINDOW | (BELOW_NORMAL if low_priority else 0)
         self._procs: set[subprocess.Popen] = set()  # chạy song song được (chuẩn hoá nhiều clip cùng lúc)
         self._lock = threading.Lock()
         self.cancelled = False
@@ -354,7 +357,7 @@ class Runner:
                 cmd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                creationflags=CREATE_NO_WINDOW,
+                creationflags=self._flags,
             )
             self._procs.add(proc)
             _attach(proc)
@@ -389,3 +392,37 @@ class Runner:
             tail = "\n".join(stderr.strip().splitlines()[-15:])
             raise FFmpegError(f"ffmpeg lỗi (mã {proc.returncode}):\n{tail}", stderr)
         return stderr
+
+    def tool(self, cmd: list[str], timeout: float | None = None,
+             on_line: Callable[[str], None] | None = None) -> subprocess.CompletedProcess:
+        """Chạy một lệnh đọc thông tin (ffprobe…), Huỷ là dừng ngay. `on_line`: nhận từng dòng stdout, không giữ lại
+        (tệp dài có hàng trăm nghìn dòng). Quá `timeout` giây → dừng lệnh, mã thoát khác 0."""
+        with self._lock:
+            if self.cancelled:
+                raise CancelledError()
+            proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    creationflags=self._flags)
+            self._procs.add(proc)
+            _attach(proc)
+        timer = threading.Timer(timeout, proc.kill) if timeout else None
+        err: list[bytes] = []
+        t = threading.Thread(target=lambda: err.append(proc.stderr.read()), daemon=True)
+        t.start()
+        out: list[str] = []
+        try:
+            if timer:
+                timer.start()
+            for raw in proc.stdout:
+                (on_line or out.append)(raw.decode("utf-8", "replace"))
+            proc.wait()
+            t.join()
+        finally:
+            if timer:
+                timer.cancel()
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            with self._lock:
+                self._procs.discard(proc)
+        self.check()
+        return subprocess.CompletedProcess(cmd, proc.returncode, "".join(out), b"".join(err).decode("utf-8", "replace"))

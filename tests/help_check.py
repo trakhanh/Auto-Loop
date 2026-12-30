@@ -82,7 +82,7 @@ for act, page in (("app:video", 0), ("app:export", 2), ("app:mixer", 1), ("app:s
     check(f"nút {act} → trang {page}", win.stack.currentIndex() == page, str(win.stack.currentIndex()))
 for act, page, tab in (("app:queue", mw.QUEUE_PAGE, None), ("app:cut", mw.CUT_PAGE, None),
                        ("app:reframe", mw.CUT_PAGE, "reframe"), ("app:speed", mw.CUT_PAGE, "speed"), ("app:cull", mw.CULL_PAGE, None),
-                       ("app:rename", mw.RENAME_PAGE, None)):
+                       ("app:rename", mw.RENAME_PAGE, None), ("app:normalize", mw.NORMALIZE_PAGE, None)):
     win.go_to(4)
     h._on_link(QUrl(act))
     wait(0.4)
@@ -91,11 +91,11 @@ for act, page, tab in (("app:queue", mw.QUEUE_PAGE, None), ("app:cut", mw.CUT_PA
           f"{win.stack.currentIndex()} {win.cut_page.tab()}")
 # mọi nút "Mở …" trong chủ đề trỏ tới việc cửa sổ chính biết làm (không có nút bấm mà không đi đâu)
 known = {"home", "video", "music", "export", "settings", "download", "cut", "queue", "reframe", "speed", "mixer", "batch",
-         "preview", "interleave", "ambient_lib", "mode_music", "welcome", "sample", "cull", "rename"}
+         "preview", "interleave", "ambient_lib", "mode_music", "welcome", "sample", "cull", "rename", "normalize"}
 acts = {a[4:] for m in hp.META.values() for _t, a in m.get("actions", []) if a.startswith("app:")}
 acts |= {a for _tid, _g, _i, _t, html in hp.TOPICS for a in re.findall(r"href='app:(\w+)'", html)}
 check("mọi nút Mở … trỏ tới chỗ có thật", acts <= known, str(sorted(acts - known)))
-check("có nút Mở trang Lọc hình / Đổi tên hàng loạt", {"cull", "rename"} <= acts, str(sorted(acts)))
+check("có nút Mở trang Lọc hình / Đổi tên hàng loạt", {"cull", "rename", "normalize"} <= acts, str(sorted(acts)))
 # liên kết chủ đề (topic:…) trỏ tới chủ đề có thật
 tids = {t[0] for t in hp.TOPICS}
 links = {a for _tid, _g, _i, _t, html in hp.TOPICS for a in re.findall(r"href='topic:(\w+)'", html)}
@@ -110,7 +110,7 @@ vis = [tid for tid, it in h._items.items() if not it.isHidden()]
 check("tìm không dấu “doi ten hang loat” ra Đổi tên hàng loạt", "doiten" in vis, str(vis))
 h.search.clear()
 win.go_to(4)
-for tid in ("batdau", "video", "tron", "hangloat", "xenke", "hangdoi", "doitile", "lochinh", "doiten"):
+for tid in ("batdau", "video", "tron", "hangloat", "xenke", "hangdoi", "doitile", "lochinh", "doiten", "chuanhoa"):
     h.show_topic(tid)
     wait(0.6)
     win.grab().save(os.path.join(scratch, f"help_{tid}_{win.width()}.png"))

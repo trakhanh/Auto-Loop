@@ -60,6 +60,9 @@ WHATS_NEW_NEXT = (
     ("folder", "Đổi tốc độ hàng loạt",
      "Trang Cắt & đổi tỉ lệ có thêm thẻ Đổi tốc độ: kéo cả thư mục vào, mỗi video ra một bản nhanh hoặc chậm hơn, "
      "file gốc giữ nguyên."),
+    ("live", "Chuẩn hoá video trước khi phát live",
+     "Trang mới: đưa cả thư mục video về cùng một chuẩn (4K AV1, H.265…) cho Web Live. Video đã đúng thì chép nguyên, làm xong app "
+     "kiểm tra lại, chạy lần sau bỏ qua video đã làm. Chọn được thư mục trong ổ G: của Google Drive."),
 )
 SHORTCUTS = (("Space", "Phát / dừng"), ("F1", "Hướng dẫn"), ("Ctrl+S", "Lưu dự án"), ("Ctrl+Z", "Hoàn tác"),
              ("Ctrl+D", "Nhân bản dòng"), ("Ctrl+F", "Tìm"))

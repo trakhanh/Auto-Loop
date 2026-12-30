@@ -443,6 +443,50 @@ sum_r = rect_in(rp.summary_label, win).adjusted(*PAD)
 shoot(win, [(add_r, 1), (rp.list_stack, 2), (rp.mode_box, 3, "tr"), (rp.template_edit, 4, "tr"), (num_r, 5, "tr"),
             (rp.no_scene_box, 6, "tr"), (sum_r, 7, "l"), (rp.undo_btn, 8), (rp.run_btn, 9, "tr")], "rename")
 
+# 10c) Chuẩn hoá video: đang chạy giữa chừng. Tệp giả (chỉ cần tên), kết quả từng dòng do ảnh này tự đặt
+raw_dir = tmp / "Video thô"
+(raw_dir / "Tập 12").mkdir(parents=True)
+raw = ["01 Mưa đêm.mp4", "02 Lò sưởi.mkv", "03 Suối rừng.mp4", "04 Tuyết rơi.mov", "05 Quán cà phê.mp4",
+       "Tập 12/06 Biển sáng.mp4", "Tập 12/07 Bản nhỏ.mp4", "Tập 12/08 Hoàng hôn.mp4"]
+for name in raw:
+    (raw_dir / name).write_bytes(b"0")
+win.go_to(mw.NORMALIZE_PAGE)
+np_ = win.normalize_page
+np_.settings.setValue("norm/target", r"D:\Video\Kho phát live")
+np_.settings.setValue("norm/work_dir", r"D:\Video\Làm tạm")
+np_.set_source(str(raw_dir))
+for _ in range(150):
+    wait(0.2)
+    if np_.encoders() is not None and len(np_._items) == len(raw):
+        break
+wait(1.0)
+np_._seconds = dict.fromkeys(raw, 3600.0)
+np_._busy, np_._run = True, {"now": "", "done": 0, "skipped": 0, "failed": 0}
+
+
+def norm_event(i: int, **kw) -> None:
+    np_._on_event({"name": raw[i], "index": i + 1, "count": len(raw), **kw})
+
+
+for i, action, why, size in ((0, "keep", [], 3.7e9), (1, "remux", ["đổi vỏ sang MP4"], 3.6e9), (2, "audio", ["chưa có tiếng, thêm tiếng im lặng"], 3.7e9)):
+    norm_event(i, type="start")
+    norm_event(i, type="plan", action=action, why=why)
+    norm_event(i, type="done", action=action, why=why, encoder=None, before=size, after=size, target=str(Path(raw[i]).with_suffix(".mp4")))
+norm_event(3, type="start")
+norm_event(3, type="plan", action="encode", why=["hình là H.264, cần AV1"])
+norm_event(3, type="progress", part=0.45, speed=0.35)
+np_._busy = False
+np_._set_busy(True)
+np_.run_bar.setValue(430)
+np_.source_label.setText(r"D:\Video\Video thô")
+wait(0.3)
+shoot(win, [(rect_in(np_.source_label, win).united(rect_in(np_.target_btn, win)).adjusted(*PAD), 1, "tr"),
+            (np_.profile_box, 2, "r"), (rect_in(np_.encoder_label, win).united(rect_in(np_.slow_box, win)).adjusted(*PAD), 3, "r"),
+            (rect_in(np_.work_label, win).united(rect_in(np_.work_btn, win)).adjusted(*PAD), 4, "r"),
+            (np_.list_stack, 5, "tr"), (np_.log, 6, "tr"), (np_.start_btn, 7, "tr")], "normalize")
+np_._busy = True
+np_._set_busy(False)
+
 win._closing = True
 win.close()
 wait(0.3)

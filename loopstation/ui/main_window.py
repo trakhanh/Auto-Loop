@@ -52,12 +52,14 @@ CUT_PAGE = 7  # trang "Cắt & đổi tỉ lệ" (Chia đoạn + Đổi tỉ l�
 QUEUE_PAGE = 8  # trang "Hàng đợi" (các video chờ xuất lần lượt)
 CULL_PAGE = 9  # trang "Lọc hình" (giữ bản đẹp, loại bản xấu theo cảnh)
 RENAME_PAGE = 10  # trang "Đổi tên hàng loạt"
+NORMALIZE_PAGE = 11  # trang "Chuẩn hoá video" (cả thư mục về cùng một chuẩn trước khi phát live)
 TOOL_PAGES = {DOWNLOAD_PAGE: "<b>Tải video</b> &nbsp;·&nbsp; YouTube, TikTok, Bilibili, X, Facebook, Instagram…",
               CUT_PAGE: "<b>Cắt &amp; đổi tỉ lệ</b> &nbsp;·&nbsp; chia đoạn, đổi tỉ lệ, đổi tốc độ hàng loạt, xuất ảnh",
               CULL_PAGE: "<b>Lọc hình</b> &nbsp;·&nbsp; giữ bản đẹp, loại bản xấu theo từng cảnh — 1-vs-1, lưới",
               RENAME_PAGE: "<b>Đổi tên hàng loạt</b> &nbsp;·&nbsp; đánh số theo cảnh hoặc từng file, xem trước tên "
-                           "mới"}  # không dùng dự án
-NO_PLAYER_PAGES = (CULL_PAGE, RENAME_PAGE)  # trang riêng: Space không điều khiển trình phát chính
+                           "mới",
+              NORMALIZE_PAGE: "<b>Chuẩn hoá video</b> &nbsp;·&nbsp; cả thư mục về cùng một chuẩn trước khi phát live"}  # không dùng dự án
+NO_PLAYER_PAGES = (CULL_PAGE, RENAME_PAGE, NORMALIZE_PAGE)  # trang riêng: Space không điều khiển trình phát chính
 QUEUE_FILE = "queue.json"
 
 
@@ -289,6 +291,18 @@ class MainWindow(QMainWindow):
         # đổi tên trong thư mục đang lọc: ngăn hoàn tác của Lọc hình mang tên cũ → bỏ (báo khi quay lại Lọc hình)
         self.rename_page.renamed.connect(self.cull_page.renamed_here)
         self.home.cards["rename"].new_tag.setVisible(str(self.settings.value("new/rename_seen", "")) != "1")
+        from .normalize_page import NormalizePage
+        self.normalize_page = NormalizePage(self.settings)
+        npg = QScrollArea()
+        npg.setWidget(self.normalize_page)
+        npg.setWidgetResizable(True)
+        npg.setFrameShape(QFrame.Shape.NoFrame)
+        self.stack.addWidget(npg)  # chỉ số NORMALIZE_PAGE
+        self.pages = (*self.pages, self.normalize_page)
+        self.normalize_page.busyChanged.connect(lambda on: power.hold("normalize", on))
+        self.normalize_page.counterChanged.connect(self._normalize_counter)
+        self.normalize_page.notice.connect(lambda text, kind: self.notify(text, kind, 5000))
+        self.home.cards["normalize"].new_tag.setVisible(str(self.settings.value("new/normalize_seen", "")) != "1")
         self.guide = StepGuide()
         self.guide.goTo.connect(self.go_to)
         self.export_tab.emptyActionRequested.connect(self.go_to)
@@ -642,6 +656,11 @@ class MainWindow(QMainWindow):
         self.rename_tool_new = None
         if str(self.settings.value("new/rename_seen", "")) != "1":
             self.rename_tool_new = new_tag_in(self.rename_btn)
+        self.normalize_btn = nav_btn("live", "Chuẩn hoá video", NORMALIZE_PAGE,
+                                     "Đưa cả thư mục video về cùng một chuẩn (4K AV1, H.265…) trước khi phát live")
+        self.normalize_tool_new = None
+        if str(self.settings.value("new/normalize_seen", "")) != "1":
+            self.normalize_tool_new = new_tag_in(self.normalize_btn)
         # hai công cụ mở hộp thoại (không phải trang): nút thường, không giữ trạng thái chọn
         for ic_name, text, tip, fn in (
                 ("waves", "Lọc tạp âm file…", "Lọc tạp âm cho nhiều file video: mỗi file ra bản _DeNoise cạnh "
@@ -1293,6 +1312,9 @@ class MainWindow(QMainWindow):
         elif index == RENAME_PAGE:
             self._rename_seen()
             self.rename_page.shown()
+        elif index == NORMALIZE_PAGE:
+            self._normalize_seen()
+            self.normalize_page.shown()
         if btn is not None:
             btn.setChecked(True)
             self.nav_pill.move_to(btn, animate=False)
@@ -1328,6 +1350,8 @@ class MainWindow(QMainWindow):
             self.go_to(CULL_PAGE)
         elif key == "rename":
             self.go_to(RENAME_PAGE)
+        elif key == "normalize":
+            self.go_to(NORMALIZE_PAGE)
         elif key == "open":
             self.open_project()
 
@@ -2847,6 +2871,20 @@ class MainWindow(QMainWindow):
                 self.rename_tool_new.hide()
             self.home.cards["rename"].new_tag.hide()
 
+    def _normalize_seen(self) -> None:
+        if str(self.settings.value("new/normalize_seen", "")) != "1":
+            self.settings.setValue("new/normalize_seen", "1")
+            if self.normalize_tool_new is not None:
+                self.normalize_tool_new.hide()
+            self.home.cards["normalize"].new_tag.hide()
+
+    def _normalize_counter(self, text: str) -> None:
+        label = f"Chuẩn hoá video ({text})" if text else "Chuẩn hoá video"
+        self._side_buttons = [(b, ic, label if b is self.normalize_btn else t) for b, ic, t in self._side_buttons]
+        self.normalize_btn.setToolTip(label)
+        if not self._compact:
+            self.normalize_btn.setText(f"  {label}")
+
     def _cut_tab_seen(self) -> None:
         """Thẻ Đổi tỉ lệ / Đổi tốc độ vừa hiện (từ trang chủ hoặc bấm thẻ trên trang Cắt): tắt chữ MỚI ở trang chủ."""
         key = self.cut_page.tab()
@@ -3122,7 +3160,7 @@ class MainWindow(QMainWindow):
     def _shutdown_countdown(self, ok: int, bad: int) -> None:
         import subprocess
         # còn đang tải / cắt video: chờ xong rồi mới đếm ngược (không mất file)
-        busy_page = next((pg for pg in (self.download_page, self.cut_page) if pg.is_busy()), None)
+        busy_page = next((pg for pg in (self.download_page, self.cut_page, self.normalize_page) if pg.is_busy()), None)
         if busy_page is not None:
             if not getattr(self, "_shutdown_waiting", False):
                 self._shutdown_waiting = True
@@ -3135,7 +3173,7 @@ class MainWindow(QMainWindow):
                     if self.settings_page.shutdown.isChecked():
                         self._shutdown_countdown(ok, bad)
                 busy_page.busyChanged.connect(later)
-            what = "tải video" if busy_page is self.download_page else "cắt video"
+            what = {self.download_page: "tải video", self.cut_page: "cắt video"}.get(busy_page, "chuẩn hoá video")
             self._queue_progress(1.0, f"Hàng đợi xong — chờ {what} xong rồi tắt máy…")
             return
         self._save_queue()  # lưu trước khi Windows tắt máy (có thể không kịp đóng app bình thường)
@@ -3249,7 +3287,8 @@ class MainWindow(QMainWindow):
     def _help_action(self, act: str) -> None:
         """Nút “Mở …” trong trang Hướng dẫn → đi tới đúng chỗ."""
         pages = {"home": HOME_PAGE, "video": 0, "music": 1, "export": 2, "settings": 3, "download": DOWNLOAD_PAGE,
-                 "cut": CUT_PAGE, "queue": QUEUE_PAGE, "cull": CULL_PAGE, "rename": RENAME_PAGE}
+                 "cut": CUT_PAGE, "queue": QUEUE_PAGE, "cull": CULL_PAGE, "rename": RENAME_PAGE,
+                 "normalize": NORMALIZE_PAGE}
         if act in pages:
             if act == "video" and self.mode == "music_only":
                 self.set_mode("video_music")
@@ -3787,6 +3826,13 @@ class MainWindow(QMainWindow):
                 e.ignore()
                 return
             self.cut_page.stop()
+        if self.normalize_page.is_busy():
+            if QMessageBox.question(self, "Đang chuẩn hoá video", "Đang chuẩn hoá video. Dừng và thoát? Các video đã xong vẫn "
+                                                                  "còn, video đang làm dở sẽ bỏ.") \
+                    != QMessageBox.StandardButton.Yes:
+                e.ignore()
+                return
+            self.normalize_page.stop()
         if self.job:
             if QMessageBox.question(self, "Đang xuất", "Đang xuất file. Huỷ và thoát?") \
                     != QMessageBox.StandardButton.Yes:
@@ -3815,6 +3861,7 @@ class MainWindow(QMainWindow):
             self._size_runner.cancel()
         self.video_tab.thumbs.shutdown()
         self.queue_page.shutdown()
+        self.normalize_page.shutdown()
         self.cull_page.shutdown()  # dừng + nhả video đang lọc, dừng luồng tạo ảnh bìa
         self._prober.shutdown()
         ffmpeg_tools.clean_previews()  # bản xem thử nối là file tạm (file còn mở trong trình xem: lần mở app sau xoá)

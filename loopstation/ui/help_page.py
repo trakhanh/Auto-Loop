@@ -186,9 +186,10 @@ vào số bước để chuyển nhanh).</p>
     ("Xuất hàng loạt", "làm nhiều video cùng kiểu một lần: mỗi thư mục con thành một video."),
     ("Mở dự án đã lưu", "tiếp tục một dự án .lsproj làm trước đó.")]) + """
 <p>Bên dưới còn các ô công cụ: <b>Tải video</b>, <b>Đổi tỉ lệ hàng loạt</b> (nhiều video → mỗi video một bản 1:1 / 9:16
-/ 4:5), <b>Đổi tốc độ hàng loạt</b> (mỗi video một bản nhanh / chậm hơn), <b>Chia video thành đoạn</b>, <b>Xuất ảnh từ video</b>, <b>Lọc tạp âm file</b>, và hai ô cho file render theo cảnh:
+/ 4:5), <b>Đổi tốc độ hàng loạt</b> (mỗi video một bản nhanh / chậm hơn), <b>Chia video thành đoạn</b>, <b>Xuất ảnh từ video</b>, <b>Lọc tạp âm file</b>, và hàng <i>Dọn và chuẩn bị cả thư mục</i>:
 <b>Lọc hình</b> (giữ bản đẹp, loại bản xấu — xem <a href='topic:lochinh'>Lọc hình</a>) · <b>Đổi tên hàng loạt</b> (đánh số
-lại — xem <a href='topic:doiten'>Đổi tên hàng loạt</a>).</p>""" + box(
+lại — xem <a href='topic:doiten'>Đổi tên hàng loạt</a>) · <b>Chuẩn hoá video</b> (cả thư mục về cùng một chuẩn trước khi
+phát live — xem <a href='topic:chuanhoa'>Chuẩn hoá video</a>).</p>""" + box(
     "tip", "Trước khi xuất, bấm Phát ở <b>Trình phát</b> bên phải để xem thử cả video ngay trong app; kéo vạch "
            "trên dòng thời gian ở đáy để tua (xem chủ đề <a href='topic:xemtruoc'>Trình phát</a>).") + box(
     "tip", "Muốn thử ngay mà chưa có clip? Bấm <b>Thử: Loop 70 lần</b> hoặc <b>Thử: 3 tiếng</b> ở màn hình Bắt "
@@ -1045,6 +1046,66 @@ thư mục đó được xoá — hộp xác nhận nói trước.</li>
     "ex", "<b>Đánh số lại sau khi lọc</b>: cảnh 5, 7, 12 còn lại <code>5_TakeB</code>, <code>7_TakeA</code>, "
           "<code>12_TakeC</code> → Theo cảnh, mẫu mặc định, Bắt đầu từ 1, số 01 → <code>01_TakeB</code>, "
           "<code>02_TakeA</code>, <code>03_TakeC</code>."))
+
+topic("chuanhoa", "Công cụ", "live", "Chuẩn hoá video trước khi phát live", hero(
+    "Chuẩn hoá video", "Đưa cả thư mục video thô về cùng một chuẩn để Web Live phát nối nhau được. Tệp đã đúng thì chép nguyên, tệp "
+                       "sai chỗ nào chỉ làm lại chỗ đó. Tệp gốc không bị sửa. Thanh bên → Chuẩn hoá video.",
+    (("Mở trang Chuẩn hoá video", "app:normalize"),)) + steps([
+    ("Chọn hai thư mục", "<b>Thư mục nguồn</b> có video thô (kéo thả vào trang cũng được, lấy cả thư mục con) và <b>Thư mục nhận</b>. "
+                         "Hai thư mục không được nằm trong nhau."),
+    ("Chọn chuẩn", "để nguyên <b>AV1_4K_ECO</b> nếu không có yêu cầu khác. Cả kho chỉ dùng <b>một chuẩn</b>: khác chuẩn thì không "
+                   "ghép được vào cùng một luồng."),
+    ("Bấm Bắt đầu", "app làm từng video, bảng ghi rõ việc, lý do, phần trăm và thời gian còn lại. Một video lỗi thì app ghi lý do rồi "
+                    "làm tiếp. <b>Dừng</b> chỉ bỏ video đang dở.")]) + box(
+    "warn", "<b>Máy không có card nén được AV1</b> (NVIDIA từ RTX 40, Intel Arc) thì phải dùng CPU: khoảng <b>2,5–3,5 giờ cho mỗi giờ "
+            "video 4K</b>. Trang báo trước điều này và tổng thời gian cả kho. Cần nhanh thì bấm <b>Đổi sang HEVC_4K_ECO</b>: khoảng 1 giờ "
+            "cho mỗi giờ video với card NVIDIA hoặc chip Intel. Nên bôi đen một hai video, chuột phải → <b>Chỉ làm video đang bôi "
+            "đen</b> để thử trước.") + """
+<h2>Trang này có gì</h2>""" + img("normalize", "Đang chạy: 3 video xong, video thứ 4 phải làm lại hình.") + legend([
+    ("Thư mục nguồn · Thư mục nhận", "lấy cả thư mục con, giữ nguyên tên. Kéo thả một thư mục vào trang là chọn thư mục nguồn."),
+    ("Chuẩn", "dòng dưới ghi chuẩn đó dùng khi nào, mỗi giờ nặng bao nhiêu, phát được lên đâu."),
+    ("Máy đang dùng", "card hoặc CPU nào sẽ nén. Máy phải dùng CPU thì có dòng báo lâu và nút <b>Đổi sang HEVC_4K_ECO</b>."),
+    ("Chỗ làm tạm", "video được làm ở đây trước, xong và đúng chuẩn mới sang thư mục nhận. App chọn sẵn ổ còn trống nhiều nhất; video 4K dài cần trống tới 20 GB."),
+    ("Bảng video", "<b>Việc</b> · <b>Lý do</b> · <b>Kết quả</b>. Bỏ tick là không làm video đó. Bôi đen, chuột phải → <b>Chỉ làm video đang bôi đen</b> để làm thử."),
+    ("Nhật ký", "từng video đã làm gì, nặng bao nhiêu, lỗi vì sao."),
+    ("Bắt đầu / Dừng", "<b>Dừng</b> chỉ bỏ video đang dở, video đã xong giữ nguyên.")]) + """
+<h2>App làm gì với từng video?</h2>""" + examples([
+    ("Chép nguyên", "đã đúng chuẩn"),
+    ("Đổi vỏ", "hình và tiếng đúng, chỉ khác vỏ (.mkv, .mov). Rất nhanh, không giảm chất lượng"),
+    ("Làm lại tiếng", "hình đúng; tiếng thiếu, sai loại hoặc dài khác hình. Video không có tiếng được thêm tiếng im lặng"),
+    ("Làm lại hình", "sai cỡ, kiểu nén, số hình mỗi giây, keyframe, bitrate quá cao… Lâu nhất")], ("Việc", "Khi nào")) + legend([
+    ("Video dọc, khác tỉ lệ", "giữ nguyên hình, thêm viền đen, không kéo méo."),
+    ("Video HDR", "tự đổi sang màu thường (SDR)."),
+    ("Kiểm tra lại", "làm xong app đọc lại tệp mới, đủ chuẩn mới đưa vào thư mục nhận. Đang chép dở thì tệp mang đuôi "
+                     "<code>.dang-chep</code>."),
+    ("Chạy lại", "video đã làm rồi thì bỏ qua, chỉ làm video mới hoặc vừa đổi."),
+    ("Không ghi đè", "thư mục nhận đã có tệp cùng tên không phải do lượt trước làm ra thì app lưu thành <i>Tên (2).mp4</i>."),
+    ("Tệp mới có trong lúc chạy", "bấm <b>Quét lại</b> rồi <b>Bắt đầu</b> để làm tiếp.")]) + """
+<h2>Dùng với Google Drive</h2>
+<p>Máy đã cài <b>Google Drive cho máy tính</b> thì chọn thẳng thư mục trong ổ <b>G:</b> làm nguồn, nơi nhận, hoặc cả hai. App
+không cần đăng nhập Google.</p>""" + legend([
+    ("Lấy về", "app chép video về máy rồi mới xử lý, tệp trên Drive giữ nguyên."),
+    ("Đưa lên", "xong app chép vào ổ G:, Google Drive tự tải lên mạng. Đợi biểu tượng Google Drive ở góc màn hình báo xong rồi mới "
+                "tắt máy."),
+    ("Đợi Drive tải lên bớt", "Google Drive giữ tạm video trên ổ C: tới khi tải xong. Ổ C: gần đầy thì app đợi rồi tự làm tiếp."),
+    ("Không chép lên được", "video đã làm xong được giữ ở Chỗ làm tạm. Bấm <b>Bắt đầu</b> lại là app chép lên, không nén lại.")]) + """
+<h2>Các chuẩn</h2>""" + examples([
+    ("AV1_4K_ECO", "4K AV1, 8 Mbps, 3,7 GB mỗi giờ. Hoạt hình, cảnh tĩnh, nhạc nền"),
+    ("AV1_4K", "12 Mbps, 5,5 GB mỗi giờ. Nhiều chuyển động: tuyết, lá cây, sóng nước"),
+    ("AV1_4K_HIGH", "20 Mbps, 9,1 GB mỗi giờ. Cần nét nhất"),
+    ("HEVC_4K_ECO · HEVC_4K", "4K H.265, 8 hoặc 12 Mbps. Máy không có card làm AV1 mà cần nhanh"),
+    ("H264_4K", "16 Mbps, 7,3 GB mỗi giờ. Nơi nhận không đọc được AV1 và H.265"),
+    ("AV1_1440 · AV1_1080", "video gốc chỉ có 2K hoặc 1080p"),
+    ("H264_1080", "ghép với các video 1080p H.264 làm trước đây")], ("Chuẩn", "Dùng khi")) + box(
+    "warn", "AV1 và H.265 chỉ phát được lên YouTube. Facebook và Twitch trong Web Live chỉ nhận H.264.") + """
+<h2>Khi báo lỗi</h2>""" + examples([
+    ("Video gốc nhỏ hơn chuẩn", "dùng bản gốc lớn hơn hoặc chọn chuẩn nhỏ hơn. App không phóng to vì tệp nặng thêm mà không nét hơn"),
+    ("Không đọc được tệp, tệp thiếu phần sau", "tệp hỏng hoặc tải thiếu: tải hoặc xuất lại"),
+    ("Tệp đang được chép vào", "đợi chép xong rồi bấm Bắt đầu lại"),
+    ("Sẽ lớn hơn 20 GB", "Web Live nhận tối đa 20 GB mỗi video: cắt thành nhiều phần ở <a href='topic:catvideo'>Cắt & đổi tỉ lệ</a>"),
+    ("Không mở được thư mục trên Drive", "mở Google Drive trên máy, đợi ổ G: hiện ra rồi chạy lại"),
+    ("Không đủ chỗ", "dọn ổ đĩa, hoặc đổi Chỗ làm tạm sang ổ khác"),
+    ("Xử lý xong vẫn chưa đúng chuẩn", "tệp không được đưa vào kho. Gửi phần Nhật ký cho người làm app")], ("App báo", "Làm gì")))
 
 topic("caidat", "Khác", "settings", "Cài đặt & card đồ hoạ", hero(
     "Cài đặt & card đồ hoạ", "Kiểm tra máy có dùng được card đồ hoạ để xuất nhanh không, và các tuỳ chọn hệ thống.",

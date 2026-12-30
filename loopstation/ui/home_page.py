@@ -52,6 +52,9 @@ CARDS = [
     ("rename", "rename", "warn", "Đổi tên hàng loạt",
      "Đánh số theo cảnh hoặc từng file, xem trước tên mới",
      "5_TakeA → 01_TakeA, không ghi đè, hoàn tác được"),
+    ("normalize", "live", "info", "Chuẩn hoá video",
+     "Cả thư mục video thô → cùng một chuẩn 4K, sẵn sàng phát live",
+     "Tệp đúng chuẩn chỉ chép nguyên, tệp gốc không bị sửa"),
     ("open", "save", "neutral", "Mở dự án đã lưu",
      "Tiếp tục một dự án .lsproj đã làm trước đó.",
      "Hoặc mở dự án mẫu bên dưới để tập dùng"),
@@ -60,7 +63,7 @@ CARDS = [
 
 MAIN_KEYS = ("video_music", "video_only", "music_only")  # ba kiểu sản phẩm: hàng chính; còn lại là công cụ, nhẹ hơn
 BIG_TOOLS = ("download", "reframe", "speed", "cut", "frames")  # công cụ lớn: hàng riêng, thẻ to
-FILE_TOOLS = ("cull", "rename")  # công cụ cho file render (ảnh / video theo cảnh): hàng riêng, thẻ to
+FILE_TOOLS = ("cull", "rename", "normalize")  # công cụ làm trên cả thư mục file render: hàng riêng, thẻ to
 
 
 class HomeCard(QPushButton):
@@ -173,8 +176,8 @@ class HomePage(QWidget):
         main_lab.setObjectName("h2")
         dl_lab = QLabel("Tải video · Cắt & đổi tỉ lệ")  # QLabel không có bạn: "&" vẽ nguyên văn
         dl_lab.setObjectName("h2")
-        # tên chung của hàng (không lặp lại tiêu đề từng thẻ): ảnh / video render đánh số theo cảnh
-        self.file_label = file_lab = QLabel("Ảnh / video render theo cảnh")
+        # tên chung của hàng (không lặp lại tiêu đề từng thẻ)
+        self.file_label = file_lab = QLabel("Dọn và chuẩn bị cả thư mục")
         file_lab.setObjectName("h2")
         tool_lab = QLabel("Công cụ khác")
         tool_lab.setObjectName("h2")

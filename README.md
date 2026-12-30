@@ -302,6 +302,10 @@ Các công cụ dưới đây nằm ở thanh bên → **Công cụ nhanh**, kh�
 
 Lọc hình và Đổi tên hàng loạt chỉ nhận file `mp4, mov, avi, mkv, wmv, jpg, jpeg, png`.
 
+**Chuẩn hoá video** (trước khi phát live): chọn **Thư mục nguồn** và **Thư mục nhận** → chọn chuẩn (mặc định `AV1_4K_ECO`: 4K AV1, 30 hình/giây, 8 Mbps) → **Bắt đầu**. Video đúng chuẩn thì chép nguyên, sai chỗ nào chỉ làm lại chỗ đó; làm xong app kiểm tra lại rồi mới đưa vào thư mục nhận. Tệp gốc không bị sửa, chạy lại thì bỏ qua video đã làm. Máy không có card nén được AV1 (NVIDIA từ RTX 40, Intel Arc) phải dùng CPU, khoảng 2,5–3,5 giờ cho mỗi giờ video 4K; cần nhanh thì chọn `HEVC_4K_ECO`.
+
+Máy đã cài Google Drive cho máy tính thì chọn thẳng thư mục trong ổ `G:` làm nguồn hoặc nơi nhận, không phải đăng nhập trong app: app chép video về máy xử lý, xong chép lên, Google Drive tự tải lên mạng. Đợi Google Drive báo tải xong rồi mới tắt máy.
+
 Chọn **kiểu xuất** ở thanh trên cùng: **Video có nhạc** (`.mp4`) · **Chỉ video** (`.mp4`, giữ tiếng gốc clip / thêm tiếng nền) · **Chỉ nhạc** (`.mp3 .m4a .flac .wav`). Thanh bước dưới thanh trên cùng luôn nói việc cần làm tiếp; hướng dẫn có ảnh minh hoạ từng bước nằm ngay trong app: **Hướng dẫn** ở thanh bên hoặc phím <kbd>F1</kbd>.
 
 <p align="center"><img src="docs/screenshots/09-huong-dan-chu-de.png" width="760" alt="Một chủ đề trong Hướng dẫn: thanh tiêu đề, nút mở đúng chỗ trong app, ảnh đánh số"></p>
