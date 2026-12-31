@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 warnings.simplefilter("ignore", DeprecationWarning)
 
 from PySide6.QtCore import QSettings  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QLineEdit  # noqa: E402
 
 app = QApplication([])
 from loopstation.ui import theme  # noqa: E402
@@ -53,18 +53,30 @@ def player_ready(pl) -> bool:
     return pl.state == "paused" and pl._seek_to is None and pl.sch is not None
 
 
+def shot(w, name: str) -> None:
+    """Lưu ảnh cửa sổ; ảnh đăng công khai nên tên tài khoản Windows trong các đường dẫn đổi thành “KT”."""
+    user = os.sep + Path.home().name + os.sep
+    for x in (*w.findChildren(QLabel), *w.findChildren(QLineEdit)):
+        if user in x.text():
+            x.blockSignals(True)
+            x.setText(x.text().replace(user, os.sep + "KT" + os.sep))
+            x.blockSignals(False)
+    wait(0.1)
+    w.grab().save(str(OUT / name))
+
+
 win = mw.MainWindow()
 win.resize(1440, 900)
 win.show()
 wait(2)
 win._load_initial_project()
 wait(1)
-win.grab().save(str(OUT / "01-bat-dau.png"))
+shot(win, "01-bat-dau.png")
 
 # màn hình chào lần đầu
 win.show_welcome()
 wait(1.5)
-win.grab().save(str(OUT / "00-chao-mung.png"))
+shot(win, "00-chao-mung.png")
 win._welcome._finish()
 wait(0.8)
 
@@ -80,29 +92,29 @@ pl.seek(404)  # khung hình có chữ, vạch phát nằm giữa dòng thời gi
 wait(1.5)
 wait_for(lambda: player_ready(pl))
 wait(1.5)
-win.grab().save(str(OUT / "02-video.png"))
+shot(win, "02-video.png")
 win.go_to(1)
 wait(1.5)
 win._scroll_to(win.music_tab.mixer)
 wait(1)
-win.grab().save(str(OUT / "03-nhac-bang-tron-am.png"))
+shot(win, "03-nhac-bang-tron-am.png")
 win.go_to(2)
 wait(1.5)
-win.grab().save(str(OUT / "04-xuat.png"))
+shot(win, "04-xuat.png")
 
 # trang Cài đặt (2 cột trên màn hình rộng) — đợi đọc xong thông số máy / card đồ hoạ
 win.go_to(3)
 wait(8)
-win.grab().save(str(OUT / "07-cai-dat.png"))
+shot(win, "07-cai-dat.png")
 
 # trang Hướng dẫn: Tổng quan (có gì mới, 3 bước có ảnh, lưới chủ đề)
 win.go_to(4)
 win.help_page.show_hub()
 wait(1.5)
-win.grab().save(str(OUT / "08-huong-dan.png"))
+shot(win, "08-huong-dan.png")
 win.help_page.show_topic("xenke")
 wait(1.2)
-win.grab().save(str(OUT / "09-huong-dan-chu-de.png"))
+shot(win, "09-huong-dan-chu-de.png")
 
 
 from loopstation.ui.batch_dialog import BatchDialog  # noqa: E402
@@ -117,7 +129,7 @@ bp.seek(404)
 wait(1.5)
 wait_for(lambda: player_ready(bp))
 wait(1.5)
-dlg.grab().save(str(OUT / "05-hang-loat.png"))
+shot(dlg, "05-hang-loat.png")
 dlg.done(0)
 
 # Xếp lần lượt: thư mục kiểu Content.mp4 + Loop1..Loop3.mp4
@@ -137,7 +149,7 @@ sd.plays.setText("60")
 sd.resize(580, 470)
 sd.show()
 wait(0.8)
-sd.grab().save(str(OUT / "06-xep-lan-luot.png"))
+shot(sd, "06-xep-lan-luot.png")
 sd.reject()
 
 # Thư viện mẫu: 7 mẫu có sẵn (có mẫu bảng Loop A ×57 kẹp Loop B) + một mẫu bảng tự lưu
@@ -151,7 +163,7 @@ lib = PresetLibraryDialog(demo, st, win)
 lib.resize(980, 760)
 lib.show()
 wait(0.8)
-lib.grab().save(str(OUT / "10-thu-vien-mau.png"))
+shot(lib, "10-thu-vien-mau.png")
 lib.reject()
 
 # Tải video: danh sách mẫu (không gọi mạng) — logo nền tảng, đang tải có thanh tiến độ, nhóm kênh, cột Cài đặt tải
@@ -162,7 +174,7 @@ dp._exe_override = ["khong-goi-mang"]  # coi như đã cài công cụ tải (�
 dp._refresh_ready()
 win.go_to(mw.DOWNLOAD_PAGE)
 wait(0.5)
-win.grab().save(str(OUT / "12-tai-video-trong.png"))  # màn hình trống: hướng dẫn 3 bước + logo
+shot(win, "12-tai-video-trong.png")  # màn hình trống: hướng dẫn 3 bước + logo
 demo_rows = [("Mưa rừng nhiệt đới 3 giờ — tiếng mưa thư giãn", "YouTube", 10800, "Kênh Chill"),
              ("Hoàng hôn trên biển", "TikTok", 45, "@bien.xanh"), ("城市夜景 4K", "Bilibili", 312, "UP主"),
              ("Phố cổ về đêm", "Douyin", 30, "抖音用户"), ("Reel cà phê sáng", "Instagram", 20, "cafe.sang"),
@@ -189,7 +201,7 @@ dp._fracs[id(es[1])] = 0.62
 dp._run_done = 1
 dp._changed()
 wait(0.8)
-win.grab().save(str(OUT / "11-tai-video.png"))
+shot(win, "11-tai-video.png")
 dp._anim.stop()
 dp._busy = False
 dp.queue.clear()
@@ -202,10 +214,23 @@ cp = win.cut_page
 cp.add_files([str(x) for x in sorted((ROOT / "Mau-Test" / "Video").glob("*.mp4"))[:3]])
 win.go_to(mw.CUT_PAGE)
 wait(2.5)
-win.grab().save(str(OUT / "13-cat-video.png"))
+shot(win, "13-cat-video.png")
 cp.set_tab("frames")
 wait(0.8)
-win.grab().save(str(OUT / "14-xuat-anh.png"))
+shot(win, "14-xuat-anh.png")
+
+cp.set_tab("reframe")
+wait(2)
+shot(win, "15-doi-ti-le.png")
+
+# Chuẩn hoá video: thư mục mẫu, chưa chạy
+win.go_to(mw.NORMALIZE_PAGE)
+win.normalize_page.set_source(str(ROOT / "Mau-Test" / "Video"))
+win.normalize_page.set_target(str(ROOT / "Mau-Test" / "Xuat"))
+win.normalize_page.set_profile("HEVC_4K_ECO")
+wait_for(lambda: win.normalize_page.encoders() is not None)  # đợi dò xong card đồ hoạ
+wait(1)
+shot(win, "16-chuan-hoa-video.png")
 
 win._closing = True
 win.close()

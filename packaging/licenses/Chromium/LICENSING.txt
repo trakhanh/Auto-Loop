@@ -1,0 +1,18 @@
+Qt WebEngine Licensing
+The Qt WebEngine module uses Chromium to provide most of its functionality. During the build process, Chromium becomes a part of the Qt WebEngine Core library. Therefore, when distributing Qt WebEngine, users need to comply to both the licenses of the Qt WebEngine part as developed under the Qt Project, as well as the licenses that are part of Chromium.
+
+The Qt specific parts of the Qt WebEngine module are available under commercial licenses from The Qt Company. Alternatively, they are available under GNU Lesser General Public License v3.0, or GNU General Public License v3.0, or GNU General Public License v2.0.
+
+The Chromium part contains code available under various licenses, with the most restrictive license being the GNU Lesser General Public License v2.1 (LGPL 2.1). For a full list, see Third-Party Licenses below.
+
+Complying with LGPL 2.1
+
+The Qt Company allows commercial customers to distribute the source code of the Qt WebEngine module alongside the Qt WebEngine binaries, and allows recipients to customize and build Qt WebEngine from sources. This includes building and using such a modified Qt WebEngine with an application or system using an otherwise commercially licensed Qt.
+
+The Qt Company also keeps the Qt specific parts of the Qt WebEngine module available under the GNU Lesser General Public License v3.0, or the GNU General Public License v3.0, or the GNU General Public License v2.0, even if WebEngine is released as part of a commercial-only Long-Term Support release (LTS, see also Long-Term Support releases (https://doc.qt.io/qt/qt-releases.html#long-term-support-releases)).
+
+Third-Party Licenses
+
+Third party licenses included in the sources as part of Chromium are found below.
+
+Note: Any GPL licenses listed below are only used to access Linux system resources. The Qt WebEngine libraries and plugins does not link to nor distribute GPL binary code, and it does not affect users of Qt WebEngine.

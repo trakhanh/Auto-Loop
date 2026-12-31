@@ -37,6 +37,12 @@ FFMPEG_NEEDS = ("libx264", "libx265", "libsvtav1", "libzimg")  # trang Chuẩn h
 # gói Python → nhóm giấy phép kèm theo app (thư mục con trong Giay-phep\\)
 QT_PACKAGES = ("PySide6", "PySide6_Essentials", "PySide6_Addons", "PySide6_WebEngine", "shiboken6")
 LICENSE_GROUPS = {"Qt-PySide6": "Qt / PySide6 (LGPL)", "Chromium": "Chromium (QtWebEngine)", "numpy": "numpy"}
+# văn bản giấy phép không có trong các gói đã cài (packaging\update_licenses.py tải lại từ nguồn chính thức)
+LICENSES = PKG / "licenses"
+# phần của Qt chỉ có GPL, không có LGPL (doc.qt.io/qt-6/licensing.html; thêm Charts, Data Visualization): app không dùng
+QT_GPL_ONLY = re.compile(
+    r"(^|/)qt6?(charts|datavisualization|graphs|quick3d|quicktimeline|virtualkeyboard|canvaspainter|lottie|grpc|protobuf"
+    r"|httpserver|coap|mqtt|networkauth|qmlcompiler)|/qtquick/(timeline|virtualkeyboard)(/|$)|/qmldbg_quick3dprofiler")
 
 
 for _stream in (sys.stdout, sys.stderr):  # cửa sổ lệnh tiếng Anh (cp1252) vẫn in được tiếng Việt
@@ -262,9 +268,36 @@ def license_group(package: str, rel: str) -> str:
     return "Qt-PySide6" if re.search(r"licen[sc]e|copying|notice|gpl", name) else ""
 
 
+def gpl_only(rel: str) -> bool:
+    """File `rel` (tính từ thư mục _internal) thuộc phần Qt chỉ có giấy phép GPL?"""
+    return QT_GPL_ONLY.search(rel.replace("\\", "/").lower()) is not None
+
+
+def check_gpl_only() -> None:
+    """KTLoopStation.spec đã bỏ các phần chỉ có GPL; vẫn còn thì dừng, không tạo bộ cài."""
+    base = APP_DIR / "_internal"
+    left = [p.relative_to(base).as_posix() for p in base.rglob("*") if p.is_file()]
+    left = sorted(r for r in left if gpl_only(r))
+    if left:
+        sys.exit("Bản đóng gói còn phần Qt chỉ có giấy phép GPL (sửa KTLoopStation.spec):\n  " + "\n  ".join(left[:20]))
+
+
 def collect_licenses() -> None:
-    """Chép giấy phép có sẵn trong các gói đã cài vào Giay-phep\\<nhóm>; nhóm nào không thấy thì cảnh báo."""
+    """Chép giấy phép vào Giay-phep\\<nhóm>: từ packaging\\licenses và từ các gói đã cài; nhóm nào thiếu thì cảnh báo."""
     found: dict[str, set[Path]] = {g: set() for g in LICENSE_GROUPS}
+    for path in sorted(p for p in LICENSES.rglob("*") if p.is_file() and p.name != "VERSION.txt"):
+        rel = path.relative_to(LICENSES)
+        dst = APP_DIR / "Giay-phep" / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, dst)
+        if rel.parts[0] in found:
+            found[rel.parts[0]].add(dst)
+    stamp = LICENSES / "VERSION.txt"
+    if stamp.is_file():
+        have, text = metadata.version("PySide6"), stamp.read_text(encoding="utf-8").strip()
+        if _nums(have)[:2] != _nums(text)[:2]:
+            log(f"CẢNH BÁO: Giấy phép trong packaging\\licenses là của Qt {text}, đang đóng gói Qt {have} — "
+                "chạy packaging\\update_licenses.py.")
     for package in (*QT_PACKAGES, "numpy"):
         for rel, path in package_files(package):
             group = license_group(package, rel)
@@ -279,7 +312,7 @@ def collect_licenses() -> None:
         if found[group]:
             log(f"Đã kèm giấy phép {label}: {len(found[group])} file")
         else:
-            log(f"CẢNH BÁO: Không thấy giấy phép {label} trong các gói đã cài — bộ cài chưa kèm văn bản này.")
+            log(f"CẢNH BÁO: Không thấy giấy phép {label} — bộ cài chưa kèm văn bản này.")
 
 
 def stage_samples() -> None:
@@ -328,6 +361,7 @@ def main() -> None:
     ff_version, ff_license = check_ffmpeg(ff), ffmpeg_license(ff)
     write_version_info(ver)
     pyinstaller()
+    check_gpl_only()
     copy_ffmpeg(ff, ff_version, ff_license)
     collect_licenses()
     publish_app_dir()

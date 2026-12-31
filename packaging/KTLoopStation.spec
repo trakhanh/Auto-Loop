@@ -1,6 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 # Đóng gói KT Loop Station bằng PyInstaller (dạng thư mục: mở app nhanh, không phải giải nén mỗi lần chạy).
 # Chạy qua packaging\build.py — script đó còn chép FFmpeg, bộ mẫu và gọi Inno Setup để tạo bộ cài.
+import importlib.util
 from pathlib import Path
 
 ROOT = Path(SPECPATH).parent
@@ -32,6 +33,11 @@ a = Analysis(
 DROP = ("qt6pdf", "qpdf", "qt6virtualkeyboard", "qtvirtualkeyboard",
         "qopensslbackend", "qcertonlybackend", "opengl32sw", "libcrypto-3-x64", "libssl-3-x64")
 a.binaries = [b for b in a.binaries if not any(k in Path(b[0]).name.lower() for k in DROP)]
+# phần Qt chỉ có giấy phép GPL (Charts, Graphs, Quick 3D, Timeline…): app và QtWebEngine không dùng → bỏ cả .dll lẫn QML
+_b = importlib.util.spec_from_file_location("ktls_build", Path(SPECPATH) / "build.py")
+_build = importlib.util.module_from_spec(_b)
+_b.loader.exec_module(_build)
+a.binaries = [b for b in a.binaries if not _build.gpl_only(b[0])]
 
 
 def _keep_data(dest: str) -> bool:
@@ -44,7 +50,7 @@ def _keep_data(dest: str) -> bool:
     return "translations" not in d or any(k in name for k in ("_vi", "_en"))
 
 
-a.datas = [d for d in a.datas if _keep_data(d[0])]
+a.datas = [d for d in a.datas if _keep_data(d[0]) and not _build.gpl_only(d[0])]
 pyz = PYZ(a.pure)
 
 exe = EXE(

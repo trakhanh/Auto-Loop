@@ -1,0 +1,24 @@
+GIẤY PHÉP CÁC PHẦN MỀM KÈM THEO KT LOOP STATION
+================================================
+
+Thư mục này chứa văn bản giấy phép của các thư viện đi cùng app. Dùng app bình thường thì không cần làm gì với thư mục này.
+
+Qt-PySide6\   Qt và PySide6 (giao diện, trình phát). Dùng theo giấy phép LGPL phiên bản 3 (LGPL-3.0-only.txt; văn bản
+              này bổ sung cho GPL-3.0-only.txt). THIRD-PARTY.txt: các thành phần của bên thứ ba có trong Qt.
+Chromium\     Qt WebEngine, trình duyệt trong app. LICENSING.txt: giấy phép chung; THIRD-PARTY.txt: Chromium và các thành
+              phần của bên thứ ba có trong đó.
+numpy\        numpy (lọc tạp âm), giấy phép BSD.
+FFmpeg        Chương trình riêng nằm ở thư mục bin\, giấy phép GPL phiên bản 3: xem bin\FFmpeg-LICENSE.txt.
+
+QT THEO LGPL
+------------
+App dùng các thư viện Qt / PySide6 gốc, không sửa đổi, ở dạng tệp .dll / .pyd riêng trong thư mục _internal\PySide6 và
+_internal\shiboken6. Bạn được quyền thay chúng bằng bản tương thích do bạn tự dựng.
+
+Mã nguồn:
+  Qt              https://download.qt.io/official_releases/qt/
+  Qt WebEngine    https://code.qt.io/cgit/qt/qtwebengine.git/
+  PySide6         https://download.qt.io/official_releases/QtForPython/pyside6/
+  FFmpeg          https://ffmpeg.org/download.html  (bản dựng: https://www.gyan.dev/ffmpeg/builds/)
+
+Bộ cài không kèm những phần của Qt chỉ có giấy phép GPL (Qt Graphs, Qt Quick 3D, Qt Quick Timeline, Qt Virtual Keyboard…).

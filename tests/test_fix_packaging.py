@@ -217,6 +217,7 @@ def test_collect_licenses_copies_and_warns(tmp_path, monkeypatch, capsys):
             (src / r).write_text(r, encoding="utf-8")
     monkeypatch.setattr(build, "package_files", lambda name: [(r, src / r) for r in files.get(name, [])])
     monkeypatch.setattr(build, "APP_DIR", tmp_path / "app")
+    monkeypatch.setattr(build, "LICENSES", tmp_path / "khong-co")
     build.collect_licenses()
     got = sorted(p.relative_to(tmp_path / "app").as_posix() for p in (tmp_path / "app").rglob("*") if p.is_file())
     assert got == ["Giay-phep/numpy/LICENSE.txt", "Giay-phep/numpy/numpy/ma/LICENSE"]
@@ -236,3 +237,54 @@ def test_running_the_app_does_not_need_pyinstaller():
     lines = [x.split("#")[0].strip().lower() for x in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()]
     assert not any(x.startswith("pyinstaller") for x in lines)
     assert "pyinstaller>=" in (ROOT / "packaging" / "requirements-build.txt").read_text(encoding="utf-8").lower()
+
+
+def test_repo_licences_go_into_the_app(tmp_path, monkeypatch, capsys):
+    """Gói PySide6 không kèm LGPL / danh sách Chromium: lấy từ packaging\\licenses, đủ nhóm thì không còn cảnh báo."""
+    monkeypatch.setattr(build, "APP_DIR", tmp_path / "app")
+    # bản dùng để đóng gói (requirements.txt), không phải bản của Python đang chạy test
+    need = build.required_version((ROOT / "requirements.txt").read_text(encoding="utf-8"), "PySide6")
+    monkeypatch.setattr(build.metadata, "version", lambda _n: need)
+    build.collect_licenses()
+    d = tmp_path / "app" / "Giay-phep"
+    lgpl = (d / "Qt-PySide6" / "LGPL-3.0-only.txt").read_text(encoding="utf-8")
+    assert "GNU LESSER GENERAL PUBLIC LICENSE" in lgpl
+    assert "GNU GENERAL PUBLIC LICENSE" in (d / "Qt-PySide6" / "GPL-3.0-only.txt").read_text(encoding="utf-8")
+    chromium = (d / "Chromium" / "THIRD-PARTY.txt").read_text(encoding="utf-8")
+    assert all(x in chromium for x in ("Chromium License", "BoringSSL", "harfbuzz", "The Chromium Authors"))
+    assert "LGPL" in (d / "DOC-TRUOC.txt").read_text(encoding="utf-8")
+    assert "CẢNH BÁO" not in capsys.readouterr().out
+
+
+def test_warns_when_licences_are_for_another_qt(tmp_path, monkeypatch, capsys):
+    lic = tmp_path / "lic"
+    for g in ("Qt-PySide6", "Chromium"):
+        (lic / g).mkdir(parents=True)
+        (lic / g / "a.txt").write_text("x", encoding="utf-8")
+    (lic / "VERSION.txt").write_text("6.12.1\n", encoding="utf-8")
+    monkeypatch.setattr(build, "LICENSES", lic)
+    monkeypatch.setattr(build, "APP_DIR", tmp_path / "app")
+    for have, warned in (("6.12.4", False), ("6.13.0", True)):
+        monkeypatch.setattr(build.metadata, "version", lambda _n, v=have: v)
+        build.collect_licenses()
+        assert ("update_licenses.py" in capsys.readouterr().out) is warned
+
+
+def test_gpl_only_qt_parts_are_refused(tmp_path, monkeypatch):
+    """Graphs, Quick 3D, Timeline… của Qt chỉ có GPL (không có LGPL): lọt vào bản đóng gói thì dừng."""
+    qt = tmp_path / "app" / "_internal" / "PySide6"
+    for rel in ("Qt6Core.dll", "Qt6Quick.dll", "Qt6WebEngineCore.dll", "qml/QtQuick/Controls/qmldir",
+                "Qt6QuickTemplates2.dll"):
+        (qt / rel).parent.mkdir(parents=True, exist_ok=True)
+        (qt / rel).write_text("", encoding="utf-8")
+    monkeypatch.setattr(build, "APP_DIR", tmp_path / "app")
+    build.check_gpl_only()
+    for rel in ("Qt6Quick3DPhysics.dll", "Qt6Graphs.dll", "qml/QtQuick3D/qmldir", "qml/QtQuick/Timeline/qmldir",
+                "Qt6QuickTimeline.dll", "Qt6Charts.dll", "qml/QtQuick/VirtualKeyboard/qmldir"):
+        assert build.gpl_only(f"PySide6/{rel}"), rel
+        (qt / rel).parent.mkdir(parents=True, exist_ok=True)
+        (qt / rel).write_text("", encoding="utf-8")
+        with pytest.raises(SystemExit) as e:
+            build.check_gpl_only()
+        assert Path(rel).name in str(e.value)
+        (qt / rel).unlink()
